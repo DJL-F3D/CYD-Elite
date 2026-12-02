@@ -22,7 +22,8 @@ struct Theme {
 };
 
 enum EffectMode : uint8_t { EFFECT_NONE = 0, EFFECT_HYPERSPACE = 1, EFFECT_EXPLOSION = 2, EFFECT_BOTH = 3 };
-enum Phase : uint8_t { PHASE_SHOW, PHASE_LASER, PHASE_EXPLODE, PHASE_HYPERSPACE };
+enum Phase : uint8_t { PHASE_SHOW, PHASE_LASER, PHASE_EXPLODE, PHASE_HYPERSPACE, PHASE_DOCK, PHASE_TUNNEL };
+enum RenderMode : uint8_t { RENDER_WIREFRAME = 0, RENDER_SHADED = 1, RENDER_SHADED_EDGES = 2 };
 
 class EliteClock : public Component {
  public:
@@ -47,8 +48,9 @@ class EliteClock : public Component {
   bool set_effect_by_name(const std::string &name);
   void set_hourly_explosion(bool v) { this->hourly_ = v; }
   void set_lasers(bool v) { this->lasers_ = v; }
+  bool set_render_mode_by_name(const std::string &name);
   int ship_index() const { return this->ship_; }
-  std::string ship_name() const { return SHIPS[this->phase_ == PHASE_HYPERSPACE ? this->pending_ : this->ship_].name; }
+  std::string ship_name() const { return SHIPS[(this->phase_ == PHASE_HYPERSPACE || this->phase_ == PHASE_TUNNEL) ? this->pending_ : this->ship_].name; }
   static int ship_count() { return NUM_SHIPS; }
 
   // ---- settings (normally driven from Home Assistant entities) ----
@@ -75,7 +77,12 @@ class EliteClock : public Component {
  protected:
   void prepare_ship_();
   int next_index_() const;
-  void change_ship_(int index, bool force_explode = false);
+  void change_ship_(int index, bool force_explode = false, bool allow_dock = true);
+  bool is_station_(int index) const;
+  void update_dock_();
+  void draw_tunnel_(display::Display &it);
+  void line_clipped_(display::Display &it, float x1, float y1, float x2, float y2, Color c);
+  void fill_poly_clipped_(display::Display &it, const float *xs, const float *ys, int n, Color c);
   void start_explosion_();
   void update_phase_();
   void draw_explosion_(display::Display &it);
@@ -85,8 +92,9 @@ class EliteClock : public Component {
   void update_motion_(float dt);
   void draw_stars_(display::Display &it, float dt, float boost = 1.0f);
   void draw_ship_(display::Display &it);
-  void draw_text_(display::Display &it, int x, int y, const char *s, int scale, Color c);
-  void draw_text_centered_(display::Display &it, int cx, int y, const char *s, int scale, Color c);
+  void draw_text_(display::Display &it, int x, int y, const char *s, int scale, Color c, bool clock_font = false);
+  void draw_text_centered_(display::Display &it, int cx, int y, const char *s, int scale, Color c,
+                           bool clock_font = false);
   void draw_text_right_(display::Display &it, int rx, int y, const char *s, int scale, Color c);
   void info_line_(char *buf, size_t len);
 
@@ -100,6 +108,19 @@ class EliteClock : public Component {
   float target_dist_{1000.0f};  // resting camera distance
   float fly_t_{1.0f};           // 0..1 fly-in animation progress
   float face_pt_[32][3];        // a point on each face (for back-face culling)
+  float tumble_[3]{0.55f, 0.30f, 0.12f};  // rotation rates about x, y, z (rad/s at speed 5)
+  // shaded mode: each face as an ordered polygon, plus closed detail loops (vents, slots)
+  static const int MAX_FACES = 16, MAX_POLY = 8, MAX_LOOPS = 12;
+  uint8_t face_poly_[MAX_FACES][MAX_POLY];
+  uint8_t face_np_[MAX_FACES];
+  uint8_t loop_v_[MAX_LOOPS][MAX_POLY];
+  uint8_t loop_n_[MAX_LOOPS];
+  uint8_t loop_face_[MAX_LOOPS];
+  uint8_t num_loops_{0};
+  bool can_shade_{false};
+  // docking
+  float dock_q0_[4];
+  float dock_d0_{0}, dock_front_{0};
   uint32_t last_frame_{0};
   uint32_t fly_start_{0};
   uint32_t fps_t0_{0};
@@ -129,6 +150,7 @@ class EliteClock : public Component {
   uint8_t effect_{EFFECT_BOTH};
   bool hourly_{true};
   bool lasers_{true};
+  uint8_t render_mode_{RENDER_WIREFRAME};
   int last_hour_{-1};
   Phase phase_{PHASE_SHOW};
   uint32_t phase_start_{0};

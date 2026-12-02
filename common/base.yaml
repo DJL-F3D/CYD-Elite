@@ -318,6 +318,17 @@ select:
     on_value:
       - lambda: id(elite).set_theme_by_name(x);
   - platform: template
+    id: render_mode
+    name: Render Mode
+    icon: mdi:cube
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Wireframe", "Shaded", "Shaded + Edges"]
+    initial_option: "Wireframe"
+    on_value:
+      - lambda: id(elite).set_render_mode_by_name(x);
+  - platform: template
     id: change_effect
     name: Ship Change Effect
     icon: mdi:star-four-points
@@ -330,7 +341,7 @@ select:
       - lambda: id(elite).set_effect_by_name(x);
   - platform: template
     id: font_select
-    name: Font
+    name: Clock Font
     icon: mdi:format-font
     entity_category: config
     optimistic: true

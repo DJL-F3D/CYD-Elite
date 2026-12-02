@@ -15,12 +15,18 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
   Coriolis and Dodo stations, missile, escape pod, cargo canister, alloy plate, asteroid, rock hermit,
   boulder, splinter and the Elite logo.
 - Elite-style **hidden-line removal** (back-face culling with the original face normals). You can turn it off for a full wireframe.
+- **Shaded mode:** flat-shaded faces lit from the upper left, with engine vents and docking slots shown as dark recesses.
+  Choose Wireframe, Shaded, or Shaded + Edges.
+- Every ship **tumbles in a random direction**.
+- **Docking:** when you leave a Coriolis or Dodo station, the station swings round so its slot faces you, keeps
+  rolling while you fly in through the slot, and the launch tunnel takes you on to the next ship.
 - Ships **fly in** from the distance like the title screen, then tumble over a drifting starfield.
 - **Lasers, explosions and hyperspace:** when the ship changes, it can be shot down with flickering
   Elite-style lasers from the bottom corners of the screen, blow apart (tumbling debris, particle cloud,
   shockwave) and/or jump through Elite-style hyperspace rings. **On the hour**, the current ship always explodes
   and you hyperspace to the next one.
 - Big clock using the **original BBC Micro font**, or the "space-age" font from the Executive edition.
+  The small text always uses the BBC font, which is easier to read.
 - Header shows **Commander &lt;your name&gt;**, set from Home Assistant.
 - Bottom line shows the date, and cycles through the ship's stats from the blueprint: bounty, speed, energy, and laser/missiles.
 - **In-flight messages:** HA can flash a message on screen, e.g. "Doorbell" or "Washing done".
@@ -30,7 +36,9 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
 - Time and time zone come from Home Assistant, with SNTP as a fallback.
 - One-click **web installer** and **automatic firmware updates** from GitHub Pages, the same approach as [espcontrol](https://github.com/jtenniswood/espcontrol).
 
-![Lasers](docs/images/lasers.png) ![Explosion and hyperspace](docs/images/explosion.gif)
+![Lasers](docs/images/lasers.png) ![Explosion and hyperspace](docs/images/explosion.gif) ![Docking](docs/images/docking.gif)
+
+![Shaded mode](docs/images/shaded.png)
 
 ![Themes](docs/images/themes.png)
 
@@ -83,14 +91,15 @@ You can override any substitution from the variant file there, such as touch cal
 | Next / Previous / Random Ship | button | |
 | Explode Ship | button | Blow up the current ship and hyperspace to the next. |
 | Ship Change Effect | select | None / Hyperspace / Explosion / Explosion + Hyperspace |
-| Hourly Explosion | switch | Explode and jump to a new ship on the hour. |
+| Hourly Explosion | switch | Explode and jump to a new ship on the hour. If a station is showing, you dock instead. |
 | Fire Lasers | switch | Shoot the ship with lasers before every explosion. |
 | Auto Cycle Ships | switch | Change ship automatically. |
 | Cycle Interval | number (min) | How often to change ship. |
 | Cycle Order | select | Sequential or Random. |
 | Rotation Speed | number 0-10 | 0 freezes the ship. |
 | Colour Theme | select | Classic / Second Processor / Amber / Green Screen / Dangerous |
-| Font | select | BBC Micro / Executive |
+| Clock Font | select | BBC Micro / Executive (big clock digits only) |
+| Render Mode | select | Wireframe / Shaded / Shaded + Edges |
 | 24 Hour Clock, Show Date, Show Ship Info, Starfield, Hidden Line Removal | switch | |
 | Message | text | Type text to flash it on screen. Clear it to remove. |
 | Message Duration | number (s) | How long messages stay up. |

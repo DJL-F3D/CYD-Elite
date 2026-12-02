@@ -3,6 +3,8 @@
 
 #include <cmath>
 #include <cstring>
+#include <algorithm>
+#include <utility>
 
 #include "esphome/core/log.h"
 
@@ -27,6 +29,10 @@ static const float FLY_IN_SECONDS = 1.6f;
 static const uint32_t LASER_MS = 750;
 static const uint32_t EXPLODE_MS = 1500;
 static const uint32_t HYPERSPACE_MS = 1300;
+static const uint32_t DOCK_MS = 3600;
+static const uint32_t TUNNEL_MS = 1600;
+
+static const char *const RENDER_NAMES[] = {"Wireframe", "Shaded", "Shaded + Edges"};
 
 static const char *const EFFECT_NAMES[] = {"None", "Hyperspace", "Explosion", "Explosion + Hyperspace"};
 
@@ -102,6 +108,76 @@ static inline void mat_apply(const float m[3][3], float x, float y, float z, flo
 
 static float frand() { return (float) (random_uint32() & 0xFFFF) / 65535.0f; }
 
+// Quaternion helpers (w, x, y, z) for the smooth docking alignment
+static void mat_to_quat(const float m[3][3], float q[4]) {
+  float tr = m[0][0] + m[1][1] + m[2][2];
+  if (tr > 0) {
+    float s = sqrtf(tr + 1.0f) * 2;
+    q[0] = 0.25f * s;
+    q[1] = (m[2][1] - m[1][2]) / s;
+    q[2] = (m[0][2] - m[2][0]) / s;
+    q[3] = (m[1][0] - m[0][1]) / s;
+  } else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+    float s = sqrtf(1.0f + m[0][0] - m[1][1] - m[2][2]) * 2;
+    q[0] = (m[2][1] - m[1][2]) / s;
+    q[1] = 0.25f * s;
+    q[2] = (m[0][1] + m[1][0]) / s;
+    q[3] = (m[0][2] + m[2][0]) / s;
+  } else if (m[1][1] > m[2][2]) {
+    float s = sqrtf(1.0f + m[1][1] - m[0][0] - m[2][2]) * 2;
+    q[0] = (m[0][2] - m[2][0]) / s;
+    q[1] = (m[0][1] + m[1][0]) / s;
+    q[2] = 0.25f * s;
+    q[3] = (m[1][2] + m[2][1]) / s;
+  } else {
+    float s = sqrtf(1.0f + m[2][2] - m[0][0] - m[1][1]) * 2;
+    q[0] = (m[1][0] - m[0][1]) / s;
+    q[1] = (m[0][2] + m[2][0]) / s;
+    q[2] = (m[1][2] + m[2][1]) / s;
+    q[3] = 0.25f * s;
+  }
+}
+
+static void quat_to_mat(const float q[4], float m[3][3]) {
+  float w = q[0], x = q[1], y = q[2], z = q[3];
+  m[0][0] = 1 - 2 * (y * y + z * z);
+  m[0][1] = 2 * (x * y - z * w);
+  m[0][2] = 2 * (x * z + y * w);
+  m[1][0] = 2 * (x * y + z * w);
+  m[1][1] = 1 - 2 * (x * x + z * z);
+  m[1][2] = 2 * (y * z - x * w);
+  m[2][0] = 2 * (x * z - y * w);
+  m[2][1] = 2 * (y * z + x * w);
+  m[2][2] = 1 - 2 * (x * x + y * y);
+}
+
+static void quat_slerp(const float a[4], const float b_in[4], float t, float out[4]) {
+  float b[4] = {b_in[0], b_in[1], b_in[2], b_in[3]};
+  float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  if (d < 0) {
+    d = -d;
+    for (float &v : b)
+      v = -v;
+  }
+  float wa, wb;
+  if (d > 0.9995f) {
+    wa = 1 - t;
+    wb = t;
+  } else {
+    float th = acosf(d), s = sinf(th);
+    wa = sinf((1 - t) * th) / s;
+    wb = sinf(t * th) / s;
+  }
+  float l = 0;
+  for (int i = 0; i < 4; i++) {
+    out[i] = wa * a[i] + wb * b[i];
+    l += out[i] * out[i];
+  }
+  l = sqrtf(l);
+  for (int i = 0; i < 4; i++)
+    out[i] /= l;
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -135,7 +211,7 @@ void EliteClock::loop() {
       this->last_hour_ = now.hour;
       if (this->hourly_) {
         ESP_LOGI(TAG, "On the hour: explosion!");
-        this->change_ship_(this->next_index_(), true);
+        this->change_ship_(this->next_index_(), true, true);  // stations dock instead
       }
     }
   }
@@ -158,10 +234,26 @@ void EliteClock::set_ship(int index, bool animate) {
   this->ship_ = index;
   this->last_change_ = millis();
   this->prepare_ship_();
-  // Start pointing towards the viewer, nose slightly down, like the title screen
+  // Start roughly facing the viewer, at a random attitude
   mat_identity(this->m_);
   mat_rotate(this->m_, 1, 3.14159f);  // face the camera
-  mat_rotate(this->m_, 0, -0.35f);
+  mat_rotate(this->m_, 2, frand() * 6.2832f);
+  mat_rotate(this->m_, 0, (frand() - 0.5f) * 1.2f);
+  mat_rotate(this->m_, 1, (frand() - 0.5f) * 1.2f);
+  // ...and tumble in a random direction: shuffle the three rates across the axes,
+  // with random signs and a bit of variation
+  const float base[3] = {0.55f, 0.30f, 0.14f};
+  int order[3] = {0, 1, 2};
+  for (int i = 2; i > 0; i--) {
+    int j = random_uint32() % (i + 1);
+    int tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+  }
+  for (int a = 0; a < 3; a++) {
+    float r = base[order[a]] * (0.7f + frand() * 0.6f);
+    this->tumble_[a] = (random_uint32() & 1) ? r : -r;
+  }
   this->fly_t_ = animate ? 0.0f : 1.0f;
   this->fly_start_ = millis();
   this->dist_ = this->target_dist_ * (animate ? 15.0f : 1.0f);  // avoid a one-frame flash at full size
@@ -188,7 +280,7 @@ void EliteClock::random_ship() {
       n = random_uint32() % NUM_SHIPS;
   this->change_ship_(n);
 }
-void EliteClock::explode() { this->change_ship_(this->next_index_(), true); }
+void EliteClock::explode() { this->change_ship_(this->next_index_(), true, false); }
 
 int EliteClock::next_index_() const {
   if (!this->cycle_random_ || NUM_SHIPS < 2)
@@ -197,6 +289,21 @@ int EliteClock::next_index_() const {
   while (n == this->ship_)
     n = random_uint32() % NUM_SHIPS;
   return n;
+}
+
+bool EliteClock::is_station_(int index) const {
+  const char *n = SHIPS[index].name;
+  return strcmp(n, "Coriolis Station") == 0 || strcmp(n, "Dodo Station") == 0;
+}
+
+bool EliteClock::set_render_mode_by_name(const std::string &name) {
+  for (int i = 0; i < 3; i++) {
+    if (name == RENDER_NAMES[i]) {
+      this->render_mode_ = i;
+      return true;
+    }
+  }
+  return false;
 }
 
 bool EliteClock::set_effect_by_name(const std::string &name) {
@@ -210,7 +317,7 @@ bool EliteClock::set_effect_by_name(const std::string &name) {
 }
 
 // Route every ship change through the explosion / hyperspace sequence
-void EliteClock::change_ship_(int index, bool force_explode) {
+void EliteClock::change_ship_(int index, bool force_explode, bool allow_dock) {
   if (index < 0)
     index = NUM_SHIPS - 1;
   if (index >= NUM_SHIPS)
@@ -224,7 +331,19 @@ void EliteClock::change_ship_(int index, bool force_explode) {
   this->pending_ = index;
   this->pending_hyper_ = eff & EFFECT_HYPERSPACE;
   this->phase_start_ = millis();
-  if ((eff & EFFECT_EXPLOSION) && this->lasers_) {
+  if (allow_dock && eff != EFFECT_NONE && this->is_station_(this->ship_)) {
+    // Leaving a space station: fly in through the docking slot instead
+    mat_to_quat(this->m_, this->dock_q0_);
+    this->dock_d0_ = this->dist_;
+    const ShipBlueprint &s = SHIPS[this->ship_];
+    float front = 0;
+    for (int i = 0; i < s.num_verts; i++)
+      if (s.verts[i].z > front)
+        front = s.verts[i].z;
+    this->dock_front_ = front;
+    this->phase_ = PHASE_DOCK;
+    ESP_LOGD(TAG, "Docking");
+  } else if ((eff & EFFECT_EXPLOSION) && this->lasers_) {
     this->phase_ = PHASE_LASER;  // shoot it first
   } else if (eff & EFFECT_EXPLOSION) {
     this->start_explosion_();
@@ -238,7 +357,17 @@ void EliteClock::change_ship_(int index, bool force_explode) {
 
 void EliteClock::update_phase_() {
   uint32_t el = millis() - this->phase_start_;
-  if (this->phase_ == PHASE_LASER && el >= LASER_MS) {
+  if (this->phase_ == PHASE_DOCK) {
+    if (el >= DOCK_MS) {
+      this->phase_ = PHASE_TUNNEL;
+      this->phase_start_ = millis();
+    } else {
+      this->update_dock_();
+    }
+  } else if (this->phase_ == PHASE_TUNNEL && el >= TUNNEL_MS) {
+    this->phase_ = PHASE_SHOW;
+    this->set_ship(this->pending_);
+  } else if (this->phase_ == PHASE_LASER && el >= LASER_MS) {
     this->start_explosion_();
     this->phase_ = PHASE_EXPLODE;
     this->phase_start_ = millis();
@@ -409,6 +538,160 @@ void EliteClock::draw_lasers_(display::Display &it) {
   }
 }
 
+// Docking: swing the slot round to face us while the station keeps rolling,
+// then accelerate in through the slot
+void EliteClock::update_dock_() {
+  float t = (millis() - this->phase_start_) / (float) DOCK_MS;  // 0..1
+  float secs = t * DOCK_MS / 1000.0f;
+  // target attitude: slot (+z face) towards the camera, rolling about the view axis
+  float th = 0.9f * secs, c = cosf(th), s = sinf(th);
+  float tm[3][3] = {{-c, -s, 0}, {-s, c, 0}, {0, 0, -1}};
+  float qt[4], q[4];
+  mat_to_quat(tm, qt);
+  float a = t / 0.4f;
+  if (a > 1)
+    a = 1;
+  a = a * a * (3 - 2 * a);  // smoothstep
+  quat_slerp(this->dock_q0_, qt, a, q);
+  quat_to_mat(q, this->m_);
+  // distance: drift a little closer while aligning, then accelerate through the slot
+  float d_mid = this->dock_d0_ * 0.8f;
+  float d_end = this->dock_front_ + 2.5f;
+  if (t < 0.4f) {
+    this->dist_ = this->dock_d0_ + (d_mid - this->dock_d0_) * a;
+  } else {
+    float u = (t - 0.4f) / 0.5f;  // arrive at 90%, so the slot fills the view before the tunnel
+    if (u > 1)
+      u = 1;
+    this->dist_ = d_mid - (d_mid - d_end) * u * u;
+  }
+}
+
+// Elite's launch tunnel: rectangles rushing out from the centre
+void EliteClock::draw_tunnel_(display::Display &it) {
+  const Theme &th = THEMES[this->theme_];
+  float t = (millis() - this->phase_start_) / (float) TUNNEL_MS;
+  it.start_clipping(display::Rect(VIEW_X, VIEW_Y, VIEW_W, VIEW_H));
+  const int rings = 8;
+  float speed = 1.0f + 2.5f * t;  // speeding up
+  for (int i = 0; i < rings; i++) {
+    float f = fmodf(t * speed * 1.6f + (float) i / rings, 1.0f);
+    int hw = (int) (3.0f + f * f * 200.0f);
+    int hh = (int) (hw * 0.55f);
+    it.rectangle(SHIP_CX - hw, SHIP_CY - hh, hw * 2, hh * 2, (i % 2) ? th.ship : th.accent);
+  }
+  it.end_clipping();
+}
+
+// Cohen-Sutherland clip to the space view, so huge coordinates (close-up
+// docking) don't overflow or waste time drawing off-screen pixels
+void EliteClock::line_clipped_(display::Display &it, float x1, float y1, float x2, float y2, Color c) {
+  const float xmin = VIEW_X, ymin = VIEW_Y, xmax = VIEW_X + VIEW_W - 1, ymax = VIEW_Y + VIEW_H - 1;
+  auto code = [&](float x, float y) {
+    int k = 0;
+    if (x < xmin)
+      k |= 1;
+    else if (x > xmax)
+      k |= 2;
+    if (y < ymin)
+      k |= 4;
+    else if (y > ymax)
+      k |= 8;
+    return k;
+  };
+  int c1 = code(x1, y1), c2 = code(x2, y2);
+  for (int guard = 0; guard < 8; guard++) {
+    if (!(c1 | c2)) {
+      it.line((int) x1, (int) y1, (int) x2, (int) y2, c);
+      return;
+    }
+    if (c1 & c2)
+      return;
+    int co = c1 ? c1 : c2;
+    float x, y;
+    if (co & 8) {
+      x = x1 + (x2 - x1) * (ymax - y1) / (y2 - y1);
+      y = ymax;
+    } else if (co & 4) {
+      x = x1 + (x2 - x1) * (ymin - y1) / (y2 - y1);
+      y = ymin;
+    } else if (co & 2) {
+      y = y1 + (y2 - y1) * (xmax - x1) / (x2 - x1);
+      x = xmax;
+    } else {
+      y = y1 + (y2 - y1) * (xmin - x1) / (x2 - x1);
+      x = xmin;
+    }
+    if (co == c1) {
+      x1 = x;
+      y1 = y;
+      c1 = code(x1, y1);
+    } else {
+      x2 = x;
+      y2 = y;
+      c2 = code(x2, y2);
+    }
+  }
+}
+
+// Sutherland-Hodgman clip a convex polygon to the space view, then fill it
+void EliteClock::fill_poly_clipped_(display::Display &it, const float *xs, const float *ys, int n, Color c) {
+  float ax[24], ay[24], bx[24], by[24];
+  int na = n;
+  for (int i = 0; i < n; i++) {
+    ax[i] = xs[i];
+    ay[i] = ys[i];
+  }
+  const float lim[4] = {(float) VIEW_X, (float) (VIEW_X + VIEW_W - 1), (float) VIEW_Y, (float) (VIEW_Y + VIEW_H - 1)};
+  for (int edge = 0; edge < 4 && na > 0; edge++) {
+    int nb = 0;
+    for (int i = 0; i < na && nb < 22; i++) {
+      int j = (i + 1) % na;
+      float pi = (edge < 2) ? ax[i] : ay[i], pj = (edge < 2) ? ax[j] : ay[j];
+      float l = lim[edge];
+      bool in_i = (edge % 2 == 0) ? pi >= l : pi <= l;
+      bool in_j = (edge % 2 == 0) ? pj >= l : pj <= l;
+      if (in_i) {
+        bx[nb] = ax[i];
+        by[nb++] = ay[i];
+      }
+      if (in_i != in_j) {
+        float k = (l - pi) / (pj - pi);
+        bx[nb] = ax[i] + (ax[j] - ax[i]) * k;
+        by[nb++] = ay[i] + (ay[j] - ay[i]) * k;
+      }
+    }
+    na = nb;
+    memcpy(ax, bx, sizeof(float) * nb);
+    memcpy(ay, by, sizeof(float) * nb);
+  }
+  if (na < 3)
+    return;
+  // Scanline fill of the (convex) clipped polygon. ESPHome's filled_triangle() can
+  // hang on degenerate triangles, so we do it ourselves with horizontal spans.
+  float fy0 = ay[0], fy1 = ay[0];
+  for (int i = 1; i < na; i++) {
+    fy0 = std::min(fy0, ay[i]);
+    fy1 = std::max(fy1, ay[i]);
+  }
+  int y0 = (int) ceilf(fy0 - 0.5f), y1 = (int) floorf(fy1 - 0.5f);
+  for (int y = y0; y <= y1; y++) {
+    float sy = y + 0.5f, xl = 1e9f, xr = -1e9f;
+    for (int i = 0; i < na; i++) {
+      int j = (i + 1) % na;
+      float ya = ay[i], yb = ay[j];
+      if ((sy < ya) == (sy < yb))
+        continue;  // edge doesn't cross this scanline
+      float x = ax[i] + (sy - ya) * (ax[j] - ax[i]) / (yb - ya);
+      xl = std::min(xl, x);
+      xr = std::max(xr, x);
+    }
+    int ixl = (int) ceilf(xl - 0.5f), ixr = (int) floorf(xr - 0.5f);
+    if (ixr >= ixl)
+      it.horizontal_line(ixl, y, ixr - ixl + 1, c);
+  }
+}
+
 bool EliteClock::get_time_(ESPTime &t) {
   if (this->time_ != nullptr) {
     t = this->time_->now();
@@ -466,14 +749,137 @@ void EliteClock::prepare_ship_() {
     }
   }
   this->target_dist_ = s.radius * FOCAL / SHIP_SCREEN_RADIUS;
+
+  // ---- shaded mode: build an ordered polygon for every face ----
+  this->can_shade_ = s.hidden_lines && s.num_faces <= MAX_FACES;
+  this->num_loops_ = 0;
+  if (!this->can_shade_)
+    return;
+  auto order_by_angle = [&](uint8_t *idx, int n, int f) {
+    // sort the vertices around their centroid, in the plane of face f
+    float cx = 0, cy = 0, cz = 0;
+    for (int i = 0; i < n; i++) {
+      cx += s.verts[idx[i]].x;
+      cy += s.verts[idx[i]].y;
+      cz += s.verts[idx[i]].z;
+    }
+    cx /= n;
+    cy /= n;
+    cz /= n;
+    float nx = s.faces[f].x, ny = s.faces[f].y, nz = s.faces[f].z;
+    // basis u (any vector perpendicular to n), w = n x u
+    float ux, uy, uz;
+    if (fabsf(nx) < 0.9f * sqrtf(nx * nx + ny * ny + nz * nz)) {
+      ux = 0;
+      uy = nz;
+      uz = -ny;
+    } else {
+      ux = -nz;
+      uy = 0;
+      uz = nx;
+    }
+    float wx = ny * uz - nz * uy, wy = nz * ux - nx * uz, wz = nx * uy - ny * ux;
+    float ang[MAX_POLY * 4];
+    for (int i = 0; i < n; i++) {
+      float dx = s.verts[idx[i]].x - cx, dy = s.verts[idx[i]].y - cy, dz = s.verts[idx[i]].z - cz;
+      ang[i] = atan2f(dx * wx + dy * wy + dz * wz, dx * ux + dy * uy + dz * uz);
+    }
+    for (int i = 1; i < n; i++)
+      for (int j = i; j > 0 && ang[j] < ang[j - 1]; j--) {
+        std::swap(ang[j], ang[j - 1]);
+        std::swap(idx[j], idx[j - 1]);
+      }
+  };
+  for (int f = 0; f < s.num_faces; f++) {
+    uint8_t n = 0;
+    for (int i = 0; i < s.num_edges; i++) {
+      const ShipEdge &e = s.edges[i];
+      if (e.f1 == e.f2 || (e.f1 != f && e.f2 != f))
+        continue;
+      for (uint8_t v : {e.v1, e.v2}) {
+        bool have = false;
+        for (int k = 0; k < n; k++)
+          have |= this->face_poly_[f][k] == v;
+        if (!have && n < MAX_POLY)
+          this->face_poly_[f][n++] = v;
+      }
+    }
+    if (n >= 3)
+      order_by_angle(this->face_poly_[f], n, f);
+    this->face_np_[f] = n;
+  }
+  // closed loops of detail edges (both sides the same face): vents, docking slot
+  bool used[96] = {false};
+  for (int i = 0; i < s.num_edges && i < 96; i++) {
+    const ShipEdge &e = s.edges[i];
+    if (used[i] || e.f1 != e.f2 || e.f1 >= s.num_faces || this->num_loops_ >= MAX_LOOPS)
+      continue;
+    // walk the chain starting at this edge
+    uint8_t loop[MAX_POLY];
+    int ln = 0, cur_edge = i;
+    uint8_t start = e.v1, at = e.v2;
+    loop[ln++] = start;
+    bool closed = false;
+    bool mark[96] = {false};
+    mark[i] = true;
+    while (ln < MAX_POLY) {
+      if (at == start) {
+        closed = true;
+        break;
+      }
+      loop[ln++] = at;
+      int next = -1, deg = 0;
+      for (int j = 0; j < s.num_edges && j < 96; j++) {
+        const ShipEdge &g = s.edges[j];
+        if (g.f1 != g.f2 || g.f1 != e.f1 || j == cur_edge)
+          continue;
+        if (g.v1 == at || g.v2 == at) {
+          deg++;
+          next = j;
+        }
+      }
+      if (deg != 1 || mark[next])
+        break;
+      mark[next] = true;
+      cur_edge = next;
+      at = (s.edges[next].v1 == at) ? s.edges[next].v2 : s.edges[next].v1;
+    }
+    if (closed && ln >= 3) {
+      for (int j = 0; j < 96; j++)
+        used[j] |= mark[j];
+      memcpy(this->loop_v_[this->num_loops_], loop, ln);
+      this->loop_n_[this->num_loops_] = ln;
+      this->loop_face_[this->num_loops_] = e.f1;
+      this->num_loops_++;
+    }
+  }
+  // A face made only of detail edges (e.g. the alloy plate): its loop *is* the face
+  for (int l = 0; l < this->num_loops_; l++) {
+    int f = this->loop_face_[l];
+    if (this->face_np_[f] >= 3)
+      continue;
+    memcpy(this->face_poly_[f], this->loop_v_[l], this->loop_n_[l]);
+    this->face_np_[f] = this->loop_n_[l];
+    order_by_angle(this->face_poly_[f], this->face_np_[f], f);
+    // drop it from the list of dark recesses
+    for (int k = l; k + 1 < this->num_loops_; k++) {
+      memcpy(this->loop_v_[k], this->loop_v_[k + 1], MAX_POLY);
+      this->loop_n_[k] = this->loop_n_[k + 1];
+      this->loop_face_[k] = this->loop_face_[k + 1];
+    }
+    this->num_loops_--;
+    l--;
+  }
 }
 
 void EliteClock::update_motion_(float dt) {
-  // Tumble: a steady pitch and roll, like the title-screen Cobra
+  if (this->phase_ == PHASE_DOCK)
+    return;  // the docking sequence drives the attitude and distance
+  // Tumble at this ship's (random) rates
   float k = this->rot_speed_ / 5.0f;
-  mat_rotate(this->m_, 0, 0.55f * k * dt);
-  mat_rotate(this->m_, 2, 0.30f * k * dt);
-  mat_rotate(this->m_, 1, 0.12f * k * dt);
+  mat_rotate(this->m_, 0, this->tumble_[0] * k * dt);
+  mat_rotate(this->m_, 2, this->tumble_[2] * k * dt);
+  mat_rotate(this->m_, 1, this->tumble_[1] * k * dt);
   if ((++this->frame_count_ & 31) == 0)
     mat_orthonormalise(this->m_);
 
@@ -518,7 +924,7 @@ void EliteClock::draw_stars_(display::Display &it, float dt, float boost) {
 void EliteClock::draw_ship_(display::Display &it) {
   const ShipBlueprint &s = SHIPS[this->ship_];
   const Theme &th = THEMES[this->theme_];
-  static int16_t px[64], py[64];
+  static float px[64], py[64], pz[64];
   static bool ok[64];
 
   // Transform and project the vertices
@@ -526,30 +932,87 @@ void EliteClock::draw_ship_(display::Display &it) {
     float v[3];
     mat_apply(this->m_, s.verts[i].x, s.verts[i].y, s.verts[i].z, v);
     float z = v[2] + this->dist_;
+    pz[i] = z;
     ok[i] = z > 1.0f;
     if (ok[i]) {
-      px[i] = (int16_t) (SHIP_CX + v[0] * FOCAL / z);
-      py[i] = (int16_t) (SHIP_CY - v[1] * FOCAL / z);
+      px[i] = SHIP_CX + v[0] * FOCAL / z;
+      py[i] = SHIP_CY - v[1] * FOCAL / z;
     }
   }
 
+  const bool shaded = this->render_mode_ != RENDER_WIREFRAME && this->can_shade_;
+
   // Back-face culling (Elite-style hidden line removal)
   uint32_t visible = 0xFFFFFFFF;
-  bool cull = this->hidden_lines_ && s.hidden_lines;
+  float depth[32];
+  float shade[32];
+  bool cull = (this->hidden_lines_ || shaded) && s.hidden_lines;
   if (cull) {
     visible = 0;
+    // light from the upper left, slightly towards the viewer
+    const float lx = -0.45f, ly = 0.55f, lz = -0.70f;
     for (int f = 0; f < s.num_faces && f < 32; f++) {
       float n[3], p[3];
       mat_apply(this->m_, s.faces[f].x, s.faces[f].y, s.faces[f].z, n);
       mat_apply(this->m_, this->face_pt_[f][0], this->face_pt_[f][1], this->face_pt_[f][2], p);
       p[2] += this->dist_;
+      depth[f] = p[2];
       // visible if the normal points back towards the camera at the origin
       if (n[0] * -p[0] + n[1] * -p[1] + n[2] * -p[2] > 0.0f)
         visible |= (1UL << f);
+      float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) + 1e-6f;
+      float d = (n[0] * lx + n[1] * ly + n[2] * lz) / nl;
+      shade[f] = 0.30f + 0.70f * (d > 0 ? d : 0);
     }
   }
 
-  it.start_clipping(display::Rect(VIEW_X, VIEW_Y, VIEW_W, VIEW_H));
+  if (shaded) {
+    // painter's algorithm: furthest visible faces first
+    uint8_t order[MAX_FACES];
+    int nvis = 0;
+    for (int f = 0; f < s.num_faces; f++)
+      if ((visible >> f) & 1)
+        order[nvis++] = f;
+    for (int i = 1; i < nvis; i++)
+      for (int j = i; j > 0 && depth[order[j]] > depth[order[j - 1]]; j--)
+        std::swap(order[j], order[j - 1]);
+    for (int oi = 0; oi < nvis; oi++) {
+      int f = order[oi];
+      int n = this->face_np_[f];
+      if (n < 3)
+        continue;
+      float xs[MAX_POLY], ys[MAX_POLY];
+      bool all_ok = true;
+      for (int k = 0; k < n; k++) {
+        uint8_t v = this->face_poly_[f][k];
+        all_ok &= ok[v];
+        xs[k] = px[v];
+        ys[k] = py[v];
+      }
+      if (!all_ok)
+        continue;
+      float sh = shade[f];
+      Color col((uint8_t) (th.ship.r * sh), (uint8_t) (th.ship.g * sh), (uint8_t) (th.ship.b * sh));
+      this->fill_poly_clipped_(it, xs, ys, n, col);
+      // dark recesses: vents and docking slots on this face
+      for (int l = 0; l < this->num_loops_; l++) {
+        if (this->loop_face_[l] != f)
+          continue;
+        float lxs[MAX_POLY], lys[MAX_POLY];
+        bool lok = true;
+        for (int k = 0; k < this->loop_n_[l]; k++) {
+          uint8_t v = this->loop_v_[l][k];
+          lok &= ok[v];
+          lxs[k] = px[v];
+          lys[k] = py[v];
+        }
+        if (lok)
+          this->fill_poly_clipped_(it, lxs, lys, this->loop_n_[l], Color(0, 0, 0));
+      }
+    }
+  }
+
+  // Edges: all visible ones in wireframe / shaded+edges; just the detail lines in plain shaded
   for (int i = 0; i < s.num_edges; i++) {
     const ShipEdge &e = s.edges[i];
     if (e.v1 >= 64 || e.v2 >= 64 || !ok[e.v1] || !ok[e.v2])
@@ -560,13 +1023,16 @@ void EliteClock::draw_ship_(display::Display &it) {
       if (!v1 && !v2)
         continue;
     }
-    it.line(px[e.v1], py[e.v1], px[e.v2], py[e.v2], th.ship);
+    if (shaded && this->render_mode_ == RENDER_SHADED && e.f1 != e.f2)
+      continue;
+    this->line_clipped_(it, px[e.v1], py[e.v1], px[e.v2], py[e.v2], th.ship);
   }
-  it.end_clipping();
 }
 
-void EliteClock::draw_text_(display::Display &it, int x, int y, const char *s, int scale, Color c) {
-  const uint8_t *font = this->exec_font_ ? FONT_EXEC : FONT_BBC;
+void EliteClock::draw_text_(display::Display &it, int x, int y, const char *s, int scale, Color c, bool clock_font) {
+  // The selectable font is only used for the big clock digits; small text stays in the
+  // BBC Micro font, which is far easier to read at 8 px
+  const uint8_t *font = (clock_font && this->exec_font_) ? FONT_EXEC : FONT_BBC;
   for (; *s; s++, x += 8 * scale) {
     uint8_t ch = (uint8_t) *s;
     if (ch < 32 || ch > 127)
@@ -595,8 +1061,9 @@ void EliteClock::draw_text_(display::Display &it, int x, int y, const char *s, i
   }
 }
 
-void EliteClock::draw_text_centered_(display::Display &it, int cx, int y, const char *s, int scale, Color c) {
-  this->draw_text_(it, cx - (int) strlen(s) * 4 * scale, y, s, scale, c);
+void EliteClock::draw_text_centered_(display::Display &it, int cx, int y, const char *s, int scale, Color c,
+                                     bool clock_font) {
+  this->draw_text_(it, cx - (int) strlen(s) * 4 * scale, y, s, scale, c, clock_font);
 }
 
 void EliteClock::draw_text_right_(display::Display &it, int rx, int y, const char *s, int scale, Color c) {
@@ -619,6 +1086,8 @@ void EliteClock::info_line_(char *buf, size_t len) {
     default:
       if (s.laser == 0 && s.missiles == 0)
         snprintf(buf, len, "Unarmed");
+      else if (s.laser == 0)
+        snprintf(buf, len, "Missiles %u", s.missiles);
       else
         snprintf(buf, len, "%s Laser M:%u", laser_name(s.laser), s.missiles);
       break;
@@ -644,12 +1113,22 @@ void EliteClock::draw(display::Display &it) {
 
   // ---- space view ----
   this->update_phase_();
-  if (this->starfield_)
-    this->draw_stars_(it, dt, this->phase_ == PHASE_HYPERSPACE ? 30.0f : 1.0f);
+  if (this->starfield_) {
+    float boost = 1.0f;
+    if (this->phase_ == PHASE_HYPERSPACE)
+      boost = 30.0f;
+    else if (this->phase_ == PHASE_TUNNEL)
+      boost = 6.0f + 40.0f * (millis() - this->phase_start_) / (float) TUNNEL_MS;  // speeding up
+    else if (this->phase_ == PHASE_DOCK)
+      boost = 1.0f + 5.0f * (millis() - this->phase_start_) / (float) DOCK_MS;
+    this->draw_stars_(it, dt, boost);
+  }
   if (this->phase_ == PHASE_EXPLODE)
     this->draw_explosion_(it);
   else if (this->phase_ == PHASE_HYPERSPACE)
     this->draw_hyperspace_(it);
+  else if (this->phase_ == PHASE_TUNNEL)
+    this->draw_tunnel_(it);
   else
     this->draw_ship_(it);
   if (this->phase_ == PHASE_LASER)
@@ -667,6 +1146,10 @@ void EliteClock::draw(display::Display &it) {
   // ship name at the bottom of the space view
   if (this->phase_ == PHASE_HYPERSPACE)
     this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, "Hyperspace", 1, th.accent);
+  else if (this->phase_ == PHASE_DOCK)
+    this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, "Docking", 1, th.accent);
+  else if (this->phase_ == PHASE_TUNNEL)
+    this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, "Launching", 1, th.accent);
   else if (this->phase_ == PHASE_SHOW || this->phase_ == PHASE_LASER)
     this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, SHIPS[this->ship_].name, 1, th.accent);
 
@@ -705,11 +1188,11 @@ void EliteClock::draw(display::Display &it) {
     int w = (int) strlen(buf) * 8 * scale;
     int ampm_w = ampm != nullptr ? 2 * 8 * 2 + 6 : 0;
     int x = (SCREEN_W - w - ampm_w) / 2;
-    this->draw_text_(it, x, clock_y, buf, scale, th.text);
+    this->draw_text_(it, x, clock_y, buf, scale, th.text, true);
     if (ampm != nullptr)
-      this->draw_text_(it, x + w + 6, clock_y + 8 * scale - 16, ampm, 2, th.text);
+      this->draw_text_(it, x + w + 6, clock_y + 8 * scale - 16, ampm, 2, th.text, true);
   } else {
-    this->draw_text_centered_(it, SCREEN_W / 2, clock_y, "--:--", scale, th.text);
+    this->draw_text_centered_(it, SCREEN_W / 2, clock_y, "--:--", scale, th.text, true);
   }
 
   // bottom line: date on the left, ship stats on the right
