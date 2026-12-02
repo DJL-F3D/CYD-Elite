@@ -241,7 +241,7 @@ void EliteClock::set_ship(int index, bool animate) {
   mat_rotate(this->m_, 0, (frand() - 0.5f) * 1.2f);
   mat_rotate(this->m_, 1, (frand() - 0.5f) * 1.2f);
   // ...and tumble in a random direction: shuffle the three rates across the axes,
-  // with random signs and a bit of variation
+  // with random signs (the overall speed stays the same)
   const float base[3] = {0.55f, 0.30f, 0.14f};
   int order[3] = {0, 1, 2};
   for (int i = 2; i > 0; i--) {
@@ -251,7 +251,7 @@ void EliteClock::set_ship(int index, bool animate) {
     order[j] = tmp;
   }
   for (int a = 0; a < 3; a++) {
-    float r = base[order[a]] * (0.7f + frand() * 0.6f);
+    float r = base[order[a]];  // speed is set by Rotation Speed; only the direction is random
     this->tumble_[a] = (random_uint32() & 1) ? r : -r;
   }
   this->fly_t_ = animate ? 0.0f : 1.0f;

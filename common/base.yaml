@@ -178,6 +178,13 @@ touchscreen:
     on_release:
       - lambda: id(elite).touch_end();
 
+# --- Network info -----------------------------------------------------------------
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: IP Address
+      icon: mdi:ip-network
+
 # --- Ambient light (LDR on GPIO34) -------------------------------------------------
 sensor:
   - platform: adc
@@ -310,7 +317,6 @@ select:
     id: colour_theme
     name: Colour Theme
     icon: mdi:palette
-    entity_category: config
     optimistic: true
     restore_value: true
     options: ["Classic", "Second Processor", "Amber", "Green Screen", "Dangerous"]
@@ -321,7 +327,6 @@ select:
     id: render_mode
     name: Render Mode
     icon: mdi:cube
-    entity_category: config
     optimistic: true
     restore_value: true
     options: ["Wireframe", "Shaded", "Shaded + Edges"]
@@ -370,7 +375,6 @@ number:
     id: rotation_speed
     name: Rotation Speed
     icon: mdi:rotate-3d-variant
-    entity_category: config
     min_value: 0
     max_value: 10
     step: 1

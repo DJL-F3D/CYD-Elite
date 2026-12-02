@@ -17,7 +17,7 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
 - Elite-style **hidden-line removal** (back-face culling with the original face normals). You can turn it off for a full wireframe.
 - **Shaded mode:** flat-shaded faces lit from the upper left, with engine vents and docking slots shown as dark recesses.
   Choose Wireframe, Shaded, or Shaded + Edges.
-- Every ship **tumbles in a random direction**.
+- Every ship **tumbles in a random direction**, at the speed you set with Rotation Speed.
 - **Docking:** when you leave a Coriolis or Dodo station, the station swings round so its slot faces you, keeps
   rolling while you fly in through the slot, and the launch tunnel takes you on to the next ship.
 - Ships **fly in** from the distance like the title screen, then tumble over a drifting starfield.
@@ -106,6 +106,7 @@ You can override any substitution from the variant file there, such as touch cal
 | Backlight | light | Screen brightness. |
 | Auto Brightness (+ Min / Max) | switch / numbers | Follows the light sensor. |
 | Status LED | light | The RGB LED on the back of the board. |
+| IP Address | text sensor | The clock's current IP address. |
 | Ambient Light, WiFi Signal, Uptime | sensors | Diagnostics. |
 | Firmware | update | Installs new releases from GitHub. |
 
