@@ -23,5 +23,6 @@ SOFTWARE.
 -------------------------------------------------------------------------------
 EXCLUDED: components/elite_clock/ships.h and components/elite_clock/font.h
 contain data from 6502 Second Processor Elite by Ian Bell and David Braben,
-(c) Acornsoft 1985, via https://elite.bbcelite.com. That data is NOT covered by
+(c) Acornsoft 1985, and Elite-A by Angus Duggan, via https://elite.bbcelite.com.
+That data is NOT covered by
 the MIT licence above and is included for non-commercial, educational use only.

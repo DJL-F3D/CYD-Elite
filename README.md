@@ -8,12 +8,13 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
 
 ## Features
 
-- **32 ships and objects** from 6502 Second Processor Elite, taken from the original blueprints
+- **41 ships and objects** from 6502 Second Processor Elite and Elite-A, taken from the original blueprints
   (vertices, edges and face normals) via Mark Moxon's [bbcelite.com](https://elite.bbcelite.com):
-  Cobra Mk III, Python, Viper, Sidewinder, Mamba, Krait, Adder, Gecko, Cobra Mk I, Worm, Asp Mk II,
-  Fer-de-Lance, Moray, Constrictor, Cougar, Boa, Anaconda, Shuttle, Transporter, Thargoid, Thargon,
-  Coriolis and Dodo stations, missile, escape pod, cargo canister, alloy plate, asteroid, rock hermit,
-  boulder, splinter and the Elite logo.
+  - Cobra Mk III, Python, Viper, Sidewinder, Mamba, Krait, Adder, Gecko, Cobra Mk I, Worm, Asp Mk II,
+    Fer-de-Lance, Moray, Constrictor, Cougar, Boa, Anaconda, Shuttle, Transporter, Thargoid, Thargon,
+    Coriolis and Dodo stations, missile, escape pod, cargo canister, alloy plate, asteroid, rock hermit,
+    boulder, splinter and the Elite logo.
+  - From **Elite-A**: Bushmaster, Chameleon, Dragon, Ghavial, Iguana, Monitor, Ophidian, Rattler and Shuttle Mk II.
 - Elite-style **hidden-line removal** (back-face culling with the original face normals). You can turn it off for a full wireframe.
 - **Shaded mode:** flat-shaded faces lit from the upper left, with engine vents and docking slots shown as dark recesses.
   Choose Wireframe, Shaded, or Shaded + Edges.
@@ -151,8 +152,10 @@ static/                     web installer page (deployed to GitHub Pages)
 
 ```bash
 git clone --depth 1 https://github.com/markmoxon/elite-source-code-6502-second-processor.git
+git clone --depth 1 https://github.com/markmoxon/elite-a-beebasm.git
 python3 tools/extract_ships.py \
   elite-source-code-6502-second-processor/1-source-files/main-sources/elite-source.asm \
+  elite-a-beebasm/1-source-files/main-sources/elite-6502sp-parasite.asm \
   components/elite_clock/ships.h ships.json
 python3 tools/preview_ships.py ships.json ships.png
 ```
@@ -171,6 +174,8 @@ First time only: in the repo go to **Settings → Pages** and set **Source** to 
 - Ship blueprints and fonts: **6502 Second Processor Elite** by Ian Bell and David Braben, © Acornsoft 1985,
   from Mark Moxon's fully documented source at [bbcelite.com](https://elite.bbcelite.com).
   This is a non-commercial fan project, and the Elite data is not covered by this repo's licence.
+- Additional ships from **Elite-A** by Angus Duggan, also from Mark Moxon's documented source
+  ([elite-a-beebasm](https://github.com/markmoxon/elite-a-beebasm)).
 - ESPHome integration style inspired by [espcontrol](https://github.com/jtenniswood/espcontrol).
 - Board community: Brian Lough's [ESP32-Cheap-Yellow-Display](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display).
 
