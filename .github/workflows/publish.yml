@@ -60,8 +60,24 @@ jobs:
         run: |
           cp -r static/* site/
           mkdir -p site/images && cp docs/images/*.png site/images/
+      # A unique artifact name per attempt, so "Re-run jobs" works
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
-      - id: deployment
+          name: github-pages-${{ github.run_attempt }}
+      # GitHub Pages sometimes fails with "Deployment failed, try again later":
+      # try once, wait a minute, then try again
+      - id: deploy1
         uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - if: steps.deploy1.outcome == 'failure'
+        run: sleep 60
+      - id: deploy2
+        if: steps.deploy1.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - id: deployment
+        run: echo "page_url=${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url }}" >> "$GITHUB_OUTPUT"
