@@ -18,6 +18,8 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
 - **Shaded mode:** flat-shaded faces lit from the upper left, with engine vents and docking slots shown as dark recesses.
   Choose Wireframe, Shaded, or Shaded + Edges.
 - Every ship **tumbles in a random direction**, at the speed you set with Rotation Speed.
+- Optional **random colour** for each new ship, chosen from a set of bright colours.
+- The clock's **IP address** shows above the stats for 30 seconds after it connects.
 - **Docking:** when you leave a Coriolis or Dodo station, the station swings round so its slot faces you, keeps
   rolling while you fly in through the slot, and the launch tunnel takes you on to the next ship.
 - Ships **fly in** from the distance like the title screen, then tumble over a drifting starfield.
@@ -92,6 +94,7 @@ You can override any substitution from the variant file there, such as touch cal
 | Explode Ship | button | Blow up the current ship and hyperspace to the next. |
 | Ship Change Effect | select | None / Hyperspace / Explosion / Explosion + Hyperspace |
 | Hourly Explosion | switch | Explode and jump to a new ship on the hour. If a station is showing, you dock instead. |
+| Random Ship Colour | switch | Pick a bright random colour for each new ship (overrides the theme's ship colour). |
 | Fire Lasers | switch | Shoot the ship with lasers before every explosion. |
 | Auto Cycle Ships | switch | Change ship automatically. |
 | Cycle Interval | number (min) | How often to change ship. |

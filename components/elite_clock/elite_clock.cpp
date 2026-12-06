@@ -49,6 +49,15 @@ static const Theme THEMES[] = {
 };
 static const int NUM_THEMES = sizeof(THEMES) / sizeof(THEMES[0]);
 
+// Bright colours for "Random Ship Colour"
+static const Color RANDOM_COLOURS[] = {
+    Color(255, 60, 60),   Color(255, 140, 0),   Color(255, 230, 0),   Color(160, 255, 40),
+    Color(40, 255, 120),  Color(0, 255, 255),   Color(80, 170, 255),  Color(170, 120, 255),
+    Color(255, 80, 255),  Color(255, 120, 180), Color(255, 255, 255), Color(255, 200, 120),
+};
+static const int NUM_RANDOM_COLOURS = sizeof(RANDOM_COLOURS) / sizeof(RANDOM_COLOURS[0]);
+static const uint32_t IP_SHOW_MS = 30000;
+
 // Laser power -> description (Elite's laser power units)
 static const char *laser_name(uint8_t p) {
   if (p == 0)
@@ -256,6 +265,11 @@ void EliteClock::set_ship(int index, bool animate) {
   }
   this->fly_t_ = animate ? 0.0f : 1.0f;
   this->fly_start_ = millis();
+  // new random colour for each ship (never the same twice in a row)
+  int ci = this->colour_idx_;
+  while (ci == this->colour_idx_)
+    ci = random_uint32() % NUM_RANDOM_COLOURS;
+  this->colour_idx_ = ci;
   this->dist_ = this->target_dist_ * (animate ? 15.0f : 1.0f);  // avoid a one-frame flash at full size
   ESP_LOGD(TAG, "Ship: %s", SHIPS[index].name);
 }
@@ -289,6 +303,24 @@ int EliteClock::next_index_() const {
   while (n == this->ship_)
     n = random_uint32() % NUM_SHIPS;
   return n;
+}
+
+Color EliteClock::ship_col_() const {
+  return (this->random_colour_ && this->colour_idx_ >= 0) ? RANDOM_COLOURS[this->colour_idx_] : THEMES[this->theme_].ship;
+}
+
+void EliteClock::set_random_colour(bool v) {
+  this->random_colour_ = v;
+  if (v && this->colour_idx_ < 0)
+    this->colour_idx_ = random_uint32() % NUM_RANDOM_COLOURS;
+}
+
+void EliteClock::set_ip_address(const std::string &ip) {
+  if (ip.empty() || ip == "0.0.0.0")
+    return;
+  if (this->ip_.empty())
+    this->ip_t0_ = millis();  // first address after boot: show it for 30 s
+  this->ip_ = ip;
 }
 
 bool EliteClock::is_station_(int index) const {
@@ -472,7 +504,7 @@ void EliteClock::draw_explosion_(display::Display &it) {
       continue;
     int x1 = SHIP_CX + (int) ((mx + rx) * FOCAL / z1), y1 = SHIP_CY - (int) ((my + ry) * FOCAL / z1);
     int x2 = SHIP_CX + (int) ((mx - rx) * FOCAL / z2), y2 = SHIP_CY - (int) ((my - ry) * FOCAL / z2);
-    it.line(x1, y1, x2, y2, th.ship);
+    it.line(x1, y1, x2, y2, this->ship_col_());
   }
 
   // particle cloud, flickering between colours
@@ -485,7 +517,7 @@ void EliteClock::draw_explosion_(display::Display &it) {
       continue;
     int x = SHIP_CX + (int) (p.vx * ts * FOCAL / z), y = SHIP_CY - (int) (p.vy * ts * FOCAL / z);
     uint8_t ci = (p.c + (millis() / 80)) % 3;
-    Color col = ci == 0 ? th.ship : (ci == 1 ? th.accent : Color(255, 255, 255));
+    Color col = ci == 0 ? this->ship_col_() : (ci == 1 ? th.accent : Color(255, 255, 255));
     if (t < 0.35f)
       it.filled_rectangle(x, y, 2, 2, col);
     else
@@ -790,6 +822,15 @@ void EliteClock::prepare_ship_() {
         std::swap(idx[j], idx[j - 1]);
       }
   };
+  // Vertices on only one edge are antenna/gun tips sticking out of the hull:
+  // keep them out of the filled faces (they're still drawn as lines)
+  uint8_t degree[64] = {0};
+  for (int i = 0; i < s.num_edges; i++) {
+    if (s.edges[i].v1 < 64)
+      degree[s.edges[i].v1]++;
+    if (s.edges[i].v2 < 64)
+      degree[s.edges[i].v2]++;
+  }
   for (int f = 0; f < s.num_faces; f++) {
     uint8_t n = 0;
     for (int i = 0; i < s.num_edges; i++) {
@@ -797,6 +838,8 @@ void EliteClock::prepare_ship_() {
       if (e.f1 == e.f2 || (e.f1 != f && e.f2 != f))
         continue;
       for (uint8_t v : {e.v1, e.v2}) {
+        if (v >= 64 || degree[v] < 2)
+          continue;
         bool have = false;
         for (int k = 0; k < n; k++)
           have |= this->face_poly_[f][k] == v;
@@ -941,6 +984,7 @@ void EliteClock::draw_ship_(display::Display &it) {
   }
 
   const bool shaded = this->render_mode_ != RENDER_WIREFRAME && this->can_shade_;
+  const Color sc = this->ship_col_();
 
   // Back-face culling (Elite-style hidden line removal)
   uint32_t visible = 0xFFFFFFFF;
@@ -992,7 +1036,7 @@ void EliteClock::draw_ship_(display::Display &it) {
       if (!all_ok)
         continue;
       float sh = shade[f];
-      Color col((uint8_t) (th.ship.r * sh), (uint8_t) (th.ship.g * sh), (uint8_t) (th.ship.b * sh));
+      Color col((uint8_t) (sc.r * sh), (uint8_t) (sc.g * sh), (uint8_t) (sc.b * sh));
       this->fill_poly_clipped_(it, xs, ys, n, col);
       // dark recesses: vents and docking slots on this face
       for (int l = 0; l < this->num_loops_; l++) {
@@ -1025,7 +1069,7 @@ void EliteClock::draw_ship_(display::Display &it) {
     }
     if (shaded && this->render_mode_ == RENDER_SHADED && e.f1 != e.f2)
       continue;
-    this->line_clipped_(it, px[e.v1], py[e.v1], px[e.v2], py[e.v2], th.ship);
+    this->line_clipped_(it, px[e.v1], py[e.v1], px[e.v2], py[e.v2], sc);
   }
 }
 
@@ -1144,21 +1188,29 @@ void EliteClock::draw(display::Display &it) {
   this->draw_text_centered_(it, SCREEN_W / 2, 5, buf, 1, th.text);
 
   // ship name at the bottom of the space view
+  // IP address for 30 s after it is first known, just above the stats line;
+  // the ship name moves up a line while it's showing
+  int name_y = DIVIDER_Y - 13;
+  if (!this->ip_.empty() && millis() - this->ip_t0_ < IP_SHOW_MS) {
+    snprintf(buf, sizeof(buf), "IP %s", this->ip_.c_str());
+    this->draw_text_right_(it, SCREEN_W - 6, DIVIDER_Y - 11, buf, 1, th.text);
+    name_y = DIVIDER_Y - 24;
+  }
   if (this->phase_ == PHASE_HYPERSPACE)
-    this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, "Hyperspace", 1, th.accent);
+    this->draw_text_centered_(it, SCREEN_W / 2, name_y, "Hyperspace", 1, th.accent);
   else if (this->phase_ == PHASE_DOCK)
-    this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, "Docking", 1, th.accent);
+    this->draw_text_centered_(it, SCREEN_W / 2, name_y, "Docking", 1, th.accent);
   else if (this->phase_ == PHASE_TUNNEL)
-    this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, "Launching", 1, th.accent);
+    this->draw_text_centered_(it, SCREEN_W / 2, name_y, "Launching", 1, th.accent);
   else if (this->phase_ == PHASE_SHOW || this->phase_ == PHASE_LASER)
-    this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 13, SHIPS[this->ship_].name, 1, th.accent);
+    this->draw_text_centered_(it, SCREEN_W / 2, name_y, SHIPS[this->ship_].name, 1, th.accent);
 
   // flashing in-flight message
   if (!this->message_.empty()) {
     if ((int32_t) (this->message_until_ - now_ms) <= 0) {
       this->message_.clear();
     } else if ((now_ms / 500) % 2 == 0) {
-      this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 30, this->message_.c_str(), 1, th.accent);
+      this->draw_text_centered_(it, SCREEN_W / 2, name_y - 17, this->message_.c_str(), 1, th.accent);
     }
   }
 

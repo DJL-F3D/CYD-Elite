@@ -184,6 +184,8 @@ text_sensor:
     ip_address:
       name: IP Address
       icon: mdi:ip-network
+      on_value:
+        - lambda: id(elite).set_ip_address(x);
 
 # --- Ambient light (LDR on GPIO34) -------------------------------------------------
 sensor:
@@ -497,6 +499,16 @@ switch:
       - lambda: id(elite).set_hourly_explosion(true);
     turn_off_action:
       - lambda: id(elite).set_hourly_explosion(false);
+  - platform: template
+    id: random_colour
+    name: Random Ship Colour
+    icon: mdi:palette-swatch-variant
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - lambda: id(elite).set_random_colour(true);
+    turn_off_action:
+      - lambda: id(elite).set_random_colour(false);
   - platform: template
     id: fire_lasers
     name: Fire Lasers

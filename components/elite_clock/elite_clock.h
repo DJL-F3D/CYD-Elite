@@ -48,6 +48,8 @@ class EliteClock : public Component {
   bool set_effect_by_name(const std::string &name);
   void set_hourly_explosion(bool v) { this->hourly_ = v; }
   void set_lasers(bool v) { this->lasers_ = v; }
+  void set_random_colour(bool v);
+  void set_ip_address(const std::string &ip);
   bool set_render_mode_by_name(const std::string &name);
   int ship_index() const { return this->ship_; }
   std::string ship_name() const { return SHIPS[(this->phase_ == PHASE_HYPERSPACE || this->phase_ == PHASE_TUNNEL) ? this->pending_ : this->ship_].name; }
@@ -150,6 +152,12 @@ class EliteClock : public Component {
   uint8_t effect_{EFFECT_BOTH};
   bool hourly_{true};
   bool lasers_{true};
+  bool random_colour_{false};
+  int colour_idx_{-1};
+  Color ship_colour_;
+  Color ship_col_() const;
+  std::string ip_;
+  uint32_t ip_t0_{0};
   uint8_t render_mode_{RENDER_WIREFRAME};
   int last_hour_{-1};
   Phase phase_{PHASE_SHOW};
