@@ -107,7 +107,7 @@ things work and what has gone wrong before.
 
 History: 1.0 first release → 1.1 explosions and hyperspace → 1.2 lasers → 1.3 shaded mode, docking, random
 tumble, clock-only font → 1.3.1 fixed tumble speed, IP sensor → 1.4 random colours, IP on screen,
-antenna-triangle fix → 1.5 nine Elite-A ships (41 total).
+antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo.
 
 ## Ship data and licensing
 
