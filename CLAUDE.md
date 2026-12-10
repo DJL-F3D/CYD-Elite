@@ -29,6 +29,7 @@ things work and what has gone wrong before.
 - **Display:** `mipi_spi` with models `ESP32-2432S028-7789` / `-9342` / `ESP32-2432S028`. It uses `color_depth: 8bit` and a full
   `buffer_size: 100%` buffer (76.8 KB, allocated at runtime, so not included in the RAM % that
   the build reports). `update_interval: 50ms` and `auto_clear_enabled: false`. The display lambda only calls `id(elite).draw(it)`.
+- **Elite Logo** is drawn `LOGO_ZOOM` (1.5x) closer than other ships so its lettering fills the view.
 - **Screen layout (320x240):** the space view is at the top, down to `DIVIDER_Y = 177`. The clock below uses the
   8x8 font at scale 5, with date and ship stats on the bottom line. Constants are at the top of `elite_clock.cpp`.
 - **3D:** object space is Elite's (x right, y up, z forward). `m_` is the orientation matrix (object
@@ -62,8 +63,9 @@ things work and what has gone wrong before.
   whole clock. Use `fill_poly_clipped_()`.
 - **Clip everything drawn in the space view.** Docking takes the camera to within a few units of the hull, so
   projected coordinates get huge. Unclipped lines overflow `int16` or spend ages drawing off-screen.
-- **Thargon and Splinter borrow another ship's edges** (`hidden_lines = false`), and the **Alloy Plate** has no real
-  face. These stay wireframe in shaded mode.
+- **Thargon and Splinter borrow another ship's edges** (`hidden_lines = false`), and the **Alloy Plate**'s only face
+  has a zero normal. `build_geo_faces_()` derives faces from the geometry for the two 4-vertex ones (Splinter as a
+  tetrahedron, plate as a double-sided quad), so they shade. The Thargon still stays wireframe in shaded mode.
 - **Elite face normals are rounded and some faces aren't flat**, so don't use a flatness tolerance to decide
   which vertices belong to a face.
 - In `on_boot` lambdas that touch `elite`, use `priority: -100`. With the default priority, the component's `setup()` runs
