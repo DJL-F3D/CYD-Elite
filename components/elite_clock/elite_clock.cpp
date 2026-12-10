@@ -25,6 +25,7 @@ static const int SHIP_CX = SCREEN_W / 2;        // ship projection centre
 static const int SHIP_CY = 90;
 static const float FOCAL = 256.0f;              // perspective focal length (pixels)
 static const float SHIP_SCREEN_RADIUS = 60.0f;  // resting projected radius of a ship
+static const float LOGO_ZOOM = 1.5f;              // the Elite logo is shown this much closer
 static const float FLY_IN_SECONDS = 1.6f;
 static const uint32_t LASER_MS = 750;
 static const uint32_t EXPLODE_MS = 1500;
@@ -757,6 +758,17 @@ void EliteClock::show_message(const std::string &msg, float seconds) {
 
 void EliteClock::prepare_ship_() {
   const ShipBlueprint &s = SHIPS[this->ship_];
+  // Faces and edge/face links straight from Elite's data (build_geo_faces_ may replace them)
+  this->num_faces_ = s.num_faces < 32 ? s.num_faces : 32;
+  for (int f = 0; f < this->num_faces_; f++) {
+    this->face_n_[f][0] = s.faces[f].x;
+    this->face_n_[f][1] = s.faces[f].y;
+    this->face_n_[f][2] = s.faces[f].z;
+  }
+  for (int i = 0; i < s.num_edges && i < 96; i++) {
+    this->edge_f_[i][0] = s.edges[i].f1;
+    this->edge_f_[i][1] = s.edges[i].f2;
+  }
   // A point on each face: the average of every vertex on an edge bordering it
   int count[32] = {0};
   memset(this->face_pt_, 0, sizeof(this->face_pt_));
@@ -781,10 +793,16 @@ void EliteClock::prepare_ship_() {
     }
   }
   this->target_dist_ = s.radius * FOCAL / SHIP_SCREEN_RADIUS;
+  if (strcmp(s.name, "Elite Logo") == 0)
+    this->target_dist_ /= LOGO_ZOOM;  // bring the lettering closer so it fills the view
 
   // ---- shaded mode: build an ordered polygon for every face ----
-  this->can_shade_ = s.hidden_lines && s.num_faces <= MAX_FACES;
   this->num_loops_ = 0;
+  if (this->build_geo_faces_()) {
+    this->can_shade_ = true;
+    return;
+  }
+  this->can_shade_ = s.hidden_lines && s.num_faces <= MAX_FACES;
   if (!this->can_shade_)
     return;
   auto order_by_angle = [&](uint8_t *idx, int n, int f) {
@@ -798,7 +816,7 @@ void EliteClock::prepare_ship_() {
     cx /= n;
     cy /= n;
     cz /= n;
-    float nx = s.faces[f].x, ny = s.faces[f].y, nz = s.faces[f].z;
+    float nx = this->face_n_[f][0], ny = this->face_n_[f][1], nz = this->face_n_[f][2];
     // basis u (any vector perpendicular to n), w = n x u
     float ux, uy, uz;
     if (fabsf(nx) < 0.9f * sqrtf(nx * nx + ny * ny + nz * nz)) {
@@ -915,6 +933,114 @@ void EliteClock::prepare_ship_() {
   }
 }
 
+// The Splinter borrows another ship's edge/face links and the Alloy Plate has no real face,
+// so Elite's data can't shade them. Both have four vertices, so work their faces out from the
+// geometry instead: a tetrahedron for the Splinter, a double-sided quad for the plate.
+bool EliteClock::build_geo_faces_() {
+  const ShipBlueprint &s = SHIPS[this->ship_];
+  if (s.num_verts != 4 || s.num_edges > 96)
+    return false;
+  bool zero = true;
+  for (int f = 0; f < s.num_faces; f++)
+    zero &= s.faces[f].x == 0 && s.faces[f].y == 0 && s.faces[f].z == 0;
+  if (s.hidden_lines && !zero)
+    return false;  // Elite's own faces are fine
+  float v[4][3];
+  for (int i = 0; i < 4; i++) {
+    v[i][0] = s.verts[i].x;
+    v[i][1] = s.verts[i].y;
+    v[i][2] = s.verts[i].z;
+  }
+  auto cross = [](const float *o, const float *a, const float *b, float *n) {
+    float ax = a[0] - o[0], ay = a[1] - o[1], az = a[2] - o[2];
+    float bx = b[0] - o[0], by = b[1] - o[1], bz = b[2] - o[2];
+    n[0] = ay * bz - az * by;
+    n[1] = az * bx - ax * bz;
+    n[2] = ax * by - ay * bx;
+  };
+  float n[3];
+  cross(v[0], v[1], v[2], n);
+  float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+  if (len < 1e-3f)
+    return false;
+  float off = ((v[3][0] - v[0][0]) * n[0] + (v[3][1] - v[0][1]) * n[1] + (v[3][2] - v[0][2]) * n[2]) / len;
+
+  if (fabsf(off) < 2.0f) {
+    // Flat (the Alloy Plate): one polygon, following the edges, as a front and a back face
+    uint8_t poly[4];
+    bool seen[4] = {true, false, false, false};
+    poly[0] = 0;
+    for (int k = 1; k < 4; k++) {
+      int next = -1;
+      for (int i = 0; i < s.num_edges && next < 0; i++) {
+        const ShipEdge &e = s.edges[i];
+        if (e.v1 == poly[k - 1] && e.v2 < 4 && !seen[e.v2])
+          next = e.v2;
+        else if (e.v2 == poly[k - 1] && e.v1 < 4 && !seen[e.v1])
+          next = e.v1;
+      }
+      if (next < 0)
+        return false;
+      poly[k] = next;
+      seen[next] = true;
+    }
+    // Newell's method for the normal of the (nearly) planar quad
+    float nn[3] = {0, 0, 0};
+    for (int k = 0; k < 4; k++) {
+      const float *a = v[poly[k]], *b = v[poly[(k + 1) & 3]];
+      nn[0] += (a[1] - b[1]) * (a[2] + b[2]);
+      nn[1] += (a[2] - b[2]) * (a[0] + b[0]);
+      nn[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    for (int f = 0; f < 2; f++) {
+      float sign = f ? -1.0f : 1.0f;
+      for (int k = 0; k < 3; k++) {
+        this->face_n_[f][k] = nn[k] * sign;
+        this->face_pt_[f][k] = (v[0][k] + v[1][k] + v[2][k] + v[3][k]) * 0.25f;
+      }
+      for (int k = 0; k < 4; k++)
+        this->face_poly_[f][k] = poly[f ? 3 - k : k];
+      this->face_np_[f] = 4;
+    }
+    this->num_faces_ = 2;
+    for (int i = 0; i < s.num_edges; i++) {
+      this->edge_f_[i][0] = 0;
+      this->edge_f_[i][1] = 1;
+    }
+    return true;
+  }
+
+  // Tetrahedron (the Splinter): face k is the triangle opposite vertex k
+  for (int k = 0; k < 4; k++) {
+    uint8_t *p = this->face_poly_[k];
+    int m = 0;
+    for (int i = 0; i < 4; i++)
+      if (i != k)
+        p[m++] = i;
+    this->face_np_[k] = 3;
+    float fn[3];
+    cross(v[p[0]], v[p[1]], v[p[2]], fn);
+    float d = 0;
+    for (int j = 0; j < 3; j++) {
+      this->face_pt_[k][j] = (v[p[0]][j] + v[p[1]][j] + v[p[2]][j]) / 3.0f;
+      d += fn[j] * (v[k][j] - this->face_pt_[k][j]);
+    }
+    float sign = d > 0 ? -1.0f : 1.0f;  // point away from the opposite vertex
+    for (int j = 0; j < 3; j++)
+      this->face_n_[k][j] = fn[j] * sign;
+  }
+  this->num_faces_ = 4;
+  // an edge a-b lies on the two faces opposite the other two vertices
+  for (int i = 0; i < s.num_edges; i++) {
+    const ShipEdge &e = s.edges[i];
+    int m = 0;
+    for (int k = 0; k < 4 && m < 2; k++)
+      if (k != e.v1 && k != e.v2)
+        this->edge_f_[i][m++] = k;
+  }
+  return true;
+}
+
 void EliteClock::update_motion_(float dt) {
   if (this->phase_ == PHASE_DOCK)
     return;  // the docking sequence drives the attitude and distance
@@ -990,14 +1116,15 @@ void EliteClock::draw_ship_(display::Display &it) {
   uint32_t visible = 0xFFFFFFFF;
   float depth[32];
   float shade[32];
-  bool cull = (this->hidden_lines_ || shaded) && s.hidden_lines;
+  bool cull = (this->hidden_lines_ && s.hidden_lines) || shaded;
+  const int nf = this->num_faces_;
   if (cull) {
     visible = 0;
     // light from the upper left, slightly towards the viewer
     const float lx = -0.45f, ly = 0.55f, lz = -0.70f;
-    for (int f = 0; f < s.num_faces && f < 32; f++) {
+    for (int f = 0; f < nf; f++) {
       float n[3], p[3];
-      mat_apply(this->m_, s.faces[f].x, s.faces[f].y, s.faces[f].z, n);
+      mat_apply(this->m_, this->face_n_[f][0], this->face_n_[f][1], this->face_n_[f][2], n);
       mat_apply(this->m_, this->face_pt_[f][0], this->face_pt_[f][1], this->face_pt_[f][2], p);
       p[2] += this->dist_;
       depth[f] = p[2];
@@ -1014,7 +1141,7 @@ void EliteClock::draw_ship_(display::Display &it) {
     // painter's algorithm: furthest visible faces first
     uint8_t order[MAX_FACES];
     int nvis = 0;
-    for (int f = 0; f < s.num_faces; f++)
+    for (int f = 0; f < nf && f < MAX_FACES; f++)
       if ((visible >> f) & 1)
         order[nvis++] = f;
     for (int i = 1; i < nvis; i++)
@@ -1061,13 +1188,14 @@ void EliteClock::draw_ship_(display::Display &it) {
     const ShipEdge &e = s.edges[i];
     if (e.v1 >= 64 || e.v2 >= 64 || !ok[e.v1] || !ok[e.v2])
       continue;
+    const uint8_t f1 = this->edge_f_[i][0], f2 = this->edge_f_[i][1];
     if (cull) {
-      bool v1 = e.f1 >= s.num_faces || (visible >> e.f1) & 1;
-      bool v2 = e.f2 >= s.num_faces || (visible >> e.f2) & 1;
+      bool v1 = f1 >= nf || (visible >> f1) & 1;
+      bool v2 = f2 >= nf || (visible >> f2) & 1;
       if (!v1 && !v2)
         continue;
     }
-    if (shaded && this->render_mode_ == RENDER_SHADED && e.f1 != e.f2)
+    if (shaded && this->render_mode_ == RENDER_SHADED && f1 != f2)
       continue;
     this->line_clipped_(it, px[e.v1], py[e.v1], px[e.v2], py[e.v2], sc);
   }
