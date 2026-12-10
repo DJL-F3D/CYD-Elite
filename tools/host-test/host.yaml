@@ -1,0 +1,50 @@
+# =============================================================================
+#  Desktop preview of the elite_clock component (ESPHome "host" platform + SDL)
+#  Runs the real renderer in a 320x240 window - no CYD needed.
+#
+#    esphome run tools/host-test/host.yaml          (Linux / macOS / WSL, needs SDL2)
+#
+#  Edit the on_boot / interval lambdas to set up whatever you want to look at.
+# =============================================================================
+esphome:
+  name: cyd-elite-host
+  on_boot:
+    priority: -100   # after elite_clock's own setup()
+    then:
+      - lambda: |-
+          id(elite).set_theme_by_name("Second Processor");
+          id(elite).set_commander("Jameson");
+          id(elite).set_render_mode_by_name("Shaded + Edges");
+          id(elite).set_effect_by_name("Explosion + Hyperspace");
+          id(elite).set_ip_address("192.168.1.123");
+          id(elite).show_message("Docking computer on", 5);
+
+host:
+
+logger:
+  level: DEBUG
+
+external_components:
+  - source: { type: local, path: ../../components }
+
+time:
+  - platform: host
+    id: host_time
+
+display:
+  - platform: sdl
+    id: sdl_display
+    update_interval: 50ms
+    dimensions: { width: 320, height: 240 }
+    lambda: id(elite).draw(it);
+
+elite_clock:
+  id: elite
+  time_id: host_time
+
+# Change ship every 8 s so the effects (lasers, explosion, hyperspace,
+# docking from the stations) get exercised
+interval:
+  - interval: 8s
+    then:
+      - lambda: id(elite).next_ship();

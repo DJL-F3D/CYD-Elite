@@ -143,7 +143,9 @@ components/elite_clock/     ESPHome external component (C++ renderer)
   font.h                    generated BBC Micro + Executive fonts
 tools/extract_ships.py      regenerates ships.h from the bbcelite source
 tools/preview_ships.py      renders all ships to a PNG to check the geometry
-dev/                        local-development config (uses the local component)
+tools/host-test/            desktop preview of the renderer (ESPHome host + SDL)
+dev/                        local-development config (uses the local component, DEBUG logs)
+CLAUDE.md                   notes for Claude Code sessions: architecture, gotchas, testing, releasing
 static/                     web installer page (deployed to GitHub Pages)
 .github/workflows/          CI builds + release publishing
 ```

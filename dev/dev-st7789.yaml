@@ -39,3 +39,7 @@ external_components:
 
 packages:
   base: !include ../common/base.yaml
+
+# Local development: verbose logs (touch coordinates, fps)
+logger:
+  level: DEBUG
