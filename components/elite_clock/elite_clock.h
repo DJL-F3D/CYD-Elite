@@ -110,6 +110,9 @@ class EliteClock : public Component {
   float target_dist_{1000.0f};  // resting camera distance
   float fly_t_{1.0f};           // 0..1 fly-in animation progress
   float face_pt_[32][3];        // a point on each face (for back-face culling)
+  float face_n_[32][3];         // face normals used for culling and lighting
+  uint8_t edge_f_[96][2];       // the faces either side of each edge
+  uint8_t num_faces_{0};
   float tumble_[3]{0.55f, 0.30f, 0.12f};  // rotation rates about x, y, z (rad/s at speed 5)
   // shaded mode: each face as an ordered polygon, plus closed detail loops (vents, slots)
   static const int MAX_FACES = 16, MAX_POLY = 8, MAX_LOOPS = 12;
@@ -120,6 +123,7 @@ class EliteClock : public Component {
   uint8_t loop_face_[MAX_LOOPS];
   uint8_t num_loops_{0};
   bool can_shade_{false};
+  bool build_geo_faces_();
   // docking
   float dock_q0_[4];
   float dock_d0_{0}, dock_front_{0};
