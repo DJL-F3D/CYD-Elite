@@ -802,7 +802,9 @@ void EliteClock::prepare_ship_() {
     this->can_shade_ = true;
     return;
   }
-  this->can_shade_ = s.hidden_lines && s.num_faces <= MAX_FACES;
+  // Ships flagged for borrowed edges can still be shaded if the edges turn out to fit their own
+  // faces (the Thargon's do)
+  this->can_shade_ = (s.hidden_lines || this->faces_fit_hull_()) && s.num_faces <= MAX_FACES;
   if (!this->can_shade_)
     return;
   auto order_by_angle = [&](uint8_t *idx, int n, int f) {
@@ -1037,6 +1039,38 @@ bool EliteClock::build_geo_faces_() {
     for (int k = 0; k < 4 && m < 2; k++)
       if (k != e.v1 && k != e.v2)
         this->edge_f_[i][m++] = k;
+  }
+  return true;
+}
+
+// True when every face's normal points out of the ship and no vertex sits clearly in front of any
+// face plane, i.e. the edge/face links describe a convex hull that back-face culling can trust.
+bool EliteClock::faces_fit_hull_() const {
+  const ShipBlueprint &s = SHIPS[this->ship_];
+  if (s.num_faces == 0 || s.num_faces > 32)
+    return false;
+  float cx = 0, cy = 0, cz = 0;
+  for (int i = 0; i < s.num_verts; i++) {
+    cx += s.verts[i].x;
+    cy += s.verts[i].y;
+    cz += s.verts[i].z;
+  }
+  cx /= s.num_verts;
+  cy /= s.num_verts;
+  cz /= s.num_verts;
+  const float tol = 0.1f * s.radius;  // Elite's normals are rounded
+  for (int f = 0; f < s.num_faces; f++) {
+    const float *n = this->face_n_[f], *p = this->face_pt_[f];
+    float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (len < 1e-3f)
+      return false;
+    if (n[0] * (p[0] - cx) + n[1] * (p[1] - cy) + n[2] * (p[2] - cz) <= 0)
+      return false;  // normal points inwards: the edges belong to another ship
+    for (int i = 0; i < s.num_verts; i++) {
+      float d = (n[0] * (s.verts[i].x - p[0]) + n[1] * (s.verts[i].y - p[1]) + n[2] * (s.verts[i].z - p[2])) / len;
+      if (d > tol)
+        return false;
+    }
   }
   return true;
 }

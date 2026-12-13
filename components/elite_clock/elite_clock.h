@@ -124,6 +124,7 @@ class EliteClock : public Component {
   uint8_t num_loops_{0};
   bool can_shade_{false};
   bool build_geo_faces_();
+  bool faces_fit_hull_() const;
   // docking
   float dock_q0_[4];
   float dock_d0_{0}, dock_front_{0};

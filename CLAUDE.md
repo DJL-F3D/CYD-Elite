@@ -65,7 +65,9 @@ things work and what has gone wrong before.
   projected coordinates get huge. Unclipped lines overflow `int16` or spend ages drawing off-screen.
 - **Thargon and Splinter borrow another ship's edges** (`hidden_lines = false`), and the **Alloy Plate**'s only face
   has a zero normal. `build_geo_faces_()` derives faces from the geometry for the two 4-vertex ones (Splinter as a
-  tetrahedron, plate as a double-sided quad), so they shade. The Thargon still stays wireframe in shaded mode.
+  tetrahedron, plate as a double-sided quad), so they shade. The Thargon's borrowed edges happen to fit its own
+  faces: `faces_fit_hull_()` checks that (normals point outwards, no vertex in front of any face) and lets it shade.
+  Wireframe mode still draws both without hidden lines, as Elite did.
 - **Elite face normals are rounded and some faces aren't flat**, so don't use a flatness tolerance to decide
   which vertices belong to a face.
 - In `on_boot` lambdas that touch `elite`, use `priority: -100`. With the default priority, the component's `setup()` runs
