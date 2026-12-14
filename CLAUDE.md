@@ -54,6 +54,11 @@ things work and what has gone wrong before.
   option strings in `base.yaml` identical to the tables in `elite_clock.cpp`.
 - **Ship list:** `ships.h` order = the order in the **Ship** select options in `base.yaml`. If you add a ship,
   update both and check that the names match exactly.
+- **Docking game (`game_` state, `GameState`):** started by swipe up or `start_dock_game()`. While it runs it owns
+  the screen (`draw_game_view_` / `draw_game_hud_` replace the clock), the touch input and `m_`/`dist_`;
+  `loop()` skips auto-cycle, hourly explosions and long press, and `change_ship_()` only records the ship to show
+  afterwards. The station is drawn with `draw_ship_()` plus a sideways `view_off_`. Touch above `DIVIDER_Y` steers,
+  below thrusts. "Level" means the Coriolis slot's long axis (object y) is horizontal on screen. Best score is RAM only.
 - **Radar scanner** (`scanner_`, `draw_scanner_()`): replaces the big clock in the bottom panel. Contact 0 is the ship
   on view, drawn dead ahead; contacts 1-4 are random other ships drifting on slow orbits with bobbing stalks
   (`update_contacts_()`). Tapping a blip sets `target_`, and `loop()` calls `change_ship_()` after `SCAN_TARGET_MS`.

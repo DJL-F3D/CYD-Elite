@@ -23,6 +23,7 @@ struct Theme {
 
 enum EffectMode : uint8_t { EFFECT_NONE = 0, EFFECT_HYPERSPACE = 1, EFFECT_EXPLOSION = 2, EFFECT_BOTH = 3 };
 enum Phase : uint8_t { PHASE_SHOW, PHASE_LASER, PHASE_EXPLODE, PHASE_HYPERSPACE, PHASE_DOCK, PHASE_TUNNEL };
+enum GameState : uint8_t { GAME_OFF, GAME_FLY, GAME_DOCKED, GAME_CRASH, GAME_OVER };
 enum RenderMode : uint8_t { RENDER_WIREFRAME = 0, RENDER_SHADED = 1, RENDER_SHADED_EDGES = 2 };
 
 class EliteClock : public Component {
@@ -73,6 +74,12 @@ class EliteClock : public Component {
   void show_message(const std::string &msg, float seconds = 10.0f);
   void clear_message() { this->message_.clear(); }
 
+  // ---- docking minigame (swipe up, or the "Docking Game" button in HA) ----
+  void start_dock_game();
+  void stop_dock_game();
+  bool dock_game_active() const { return this->game_ != GAME_OFF; }
+  int dock_best() const { return this->game_best_; }
+
   // ---- touch (wire up from the touchscreen triggers) ----
   void touch_start(int x, int y);
   void touch_move(int x, int y);
@@ -96,6 +103,10 @@ class EliteClock : public Component {
   void update_motion_(float dt);
   void draw_stars_(display::Display &it, float dt, float boost = 1.0f);
   void draw_ship_(display::Display &it);
+  void new_dock_round_();
+  void update_game_(float dt);
+  void draw_game_view_(display::Display &it, float dt);
+  void draw_game_hud_(display::Display &it);
   void draw_text_(display::Display &it, int x, int y, const char *s, int scale, Color c, bool clock_font = false);
   void draw_text_centered_(display::Display &it, int cx, int y, const char *s, int scale, Color c,
                            bool clock_font = false);
@@ -186,6 +197,21 @@ class EliteClock : public Component {
   float boom_cz_{0};
   float boom_r_{0};
 
+  // docking minigame
+  GameState game_{GAME_OFF};
+  uint32_t game_t0_{0};       // start of the current game state
+  int game_saved_ship_{0};    // ship to go back to afterwards
+  int game_level_{1};
+  int game_score_{0};
+  int game_best_{0};
+  float game_off_[2]{0, 0};   // station centre relative to our flight path (object units)
+  float game_drift_[2]{0, 0}; // station's sideways drift (units/s)
+  float game_speed_{0};       // closing speed (units/s)
+  float game_roll_{0};        // station roll angle (rad)
+  float game_spin_{0};        // station roll rate (rad/s)
+  bool game_thrust_{false};
+  const char *game_reason_{""};
+  float view_off_[2]{0, 0};   // camera-space offset applied by draw_ship_()
   // radar scanner: contact 0 is the ship on view (dead ahead), the rest drift around us
   struct Contact { int ship; float ang, rad, w, hp, hw, hamp; uint8_t col; };
   static const int NUM_CONTACTS = 5;

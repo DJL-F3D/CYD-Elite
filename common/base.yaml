@@ -569,6 +569,11 @@ button:
     icon: mdi:firework
     on_press:
       - lambda: id(elite).explode();
+  - platform: template
+    name: Docking Game
+    icon: mdi:gamepad-variant
+    on_press:
+      - lambda: id(elite).start_dock_game();
   - platform: restart
     name: Restart
     entity_category: config
