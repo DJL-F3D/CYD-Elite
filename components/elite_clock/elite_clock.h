@@ -67,6 +67,7 @@ class EliteClock : public Component {
   void set_hidden_lines(bool v) { this->hidden_lines_ = v; }
   void set_starfield(bool v) { this->starfield_ = v; }
   void set_show_info(bool v) { this->show_info_ = v; }
+  bool show_info() const { return this->show_info_; }
   void set_exec_font(bool v) { this->exec_font_ = v; }
   void set_show_date(bool v) { this->show_date_ = v; }
   void set_scanner(bool v) { this->scanner_ = v; }
