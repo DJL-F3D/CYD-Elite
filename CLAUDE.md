@@ -92,8 +92,8 @@ things work and what has gone wrong before.
 - Memory: about 32% static RAM plus the 76.8 KB frame buffer, plus TLS during update checks. Keep an eye on free
   heap if you add large features.
 - **Touch on the dual-USB ST7789 board is rotated 90° from the display.** Before 1.7.2 a sideways swipe started the
-  game and up/down changed ships. The ST7789 variant now sets `touch_swap_xy: true` and `touch_mirror_y: true`
-  (ESPHome swaps raw x/y *before* calibration and mirroring). The ILI9342 variant is untested.
+  game and up/down changed ships. The ST7789 variant sets `touch_swap_xy: true` with no mirroring (1.7.2 also set
+  `touch_mirror_y`, which put the clock panel at the top; fixed in 1.7.3). ESPHome swaps raw x/y *before* calibration. The ILI9342 variant is untested.
 - The YAML string `"Docking computer: ON"` broke parsing (colon in a plain scalar). Quote lambdas that contain colons.
 
 ## Testing
@@ -123,7 +123,7 @@ things work and what has gone wrong before.
 
 History: 1.0 first release → 1.1 explosions and hyperspace → 1.2 lasers → 1.3 shaded mode, docking, random
 tumble, clock-only font → 1.3.1 fixed tumble speed, IP sensor → 1.4 random colours, IP on screen,
-antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version → 1.7.2 ship stats no longer vanish after the docking game.
+antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version → 1.7.2 ship stats no longer vanish after the docking game, ST7789 touch axes swapped → 1.7.3 ST7789 touch vertical un-flipped.
 
 ## Ship data and licensing
 

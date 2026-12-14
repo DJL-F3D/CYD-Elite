@@ -5,7 +5,7 @@ substitutions:
   name: cyd-elite
   friendly_name: CYD Elite
   name_add_mac_suffix: "true"
-  project_version: "1.7.2"
+  project_version: "1.7.3"
   variant: st7789
 
   # Display
@@ -16,7 +16,7 @@ substitutions:
   # Touch calibration (XPT2046 raw values). If taps land in the wrong place,
   # watch the log while touching the corners and adjust these.
   # On the dual-USB board the touch panel is turned 90 degrees from the ST7789 display:
-  # swap the axes and flip the vertical (checked on Dave's board, v1.7.2).
+  # swap the axes, no mirroring (worked out from tests on Dave's board, v1.7.3).
   # ESPHome swaps the raw values before calibrating, so x_min/x_max apply to the raw Y axis.
   touch_x_min: "340"
   touch_x_max: "3860"
@@ -24,7 +24,7 @@ substitutions:
   touch_y_max: "3860"
   touch_swap_xy: "true"
   touch_mirror_x: "false"
-  touch_mirror_y: "true"
+  touch_mirror_y: "false"
 
   # Light sensor: voltage in a bright room / in the dark (see Ambient Light sensor)
   ldr_bright_volts: "0.05"
