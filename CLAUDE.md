@@ -120,7 +120,7 @@ things work and what has gone wrong before.
 
 History: 1.0 first release → 1.1 explosions and hyperspace → 1.2 lasers → 1.3 shaded mode, docking, random
 tumble, clock-only font → 1.3.1 fixed tumble speed, IP sensor → 1.4 random colours, IP on screen,
-antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version.
+antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version → 1.7.2 ship stats no longer vanish after the docking game.
 
 ## Ship data and licensing
 
