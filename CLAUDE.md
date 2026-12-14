@@ -59,6 +59,12 @@ things work and what has gone wrong before.
   `loop()` skips auto-cycle, hourly explosions and long press, and `change_ship_()` only records the ship to show
   afterwards. The station is drawn with `draw_ship_()` plus a sideways `view_off_`. Touch above `DIVIDER_Y` steers,
   below thrusts. "Level" means the Coriolis slot's long axis (object y) is horizontal on screen. Best score is RAM only.
+- **Radar scanner** (`scanner_`, `draw_scanner_()`): replaces the big clock in the bottom panel. Contact 0 is the ship
+  on view, drawn dead ahead; contacts 1-4 are random other ships drifting on slow orbits with bobbing stalks
+  (`update_contacts_()`). Tapping a blip sets `target_`, and `loop()` calls `change_ship_()` after `SCAN_TARGET_MS`.
+  `change_ship_()` swaps the old ship into the contact slot of the new one, so blips stay consistent. Taps in the
+  clock panel are handled before the phase check, so the scanner toggles even during effects. The HA switch reads its state
+  back with a `lambda`, because touch also toggles it. With the scanner on, the cycling stats line moves to the IP spot.
 - **HA extras:** API actions `show_message(message, seconds)` and `clear_message`. The **Message** text
   entity, IP address (shown on screen for 30 s after it's first known), and **Random Ship Colour** (12-colour palette).
 
@@ -127,5 +133,4 @@ antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy 
 ## Ideas not yet done
 
 - Sound effects (lasers, explosion, hyperspace) through the CYD's speaker connector (GPIO26).
-- An Elite-style radar scanner along the bottom.
 - Tune touch calibration and LDR thresholds on Dave's actual board (needs the board on USB and its logs).

@@ -69,6 +69,8 @@ class EliteClock : public Component {
   void set_show_info(bool v) { this->show_info_ = v; }
   void set_exec_font(bool v) { this->exec_font_ = v; }
   void set_show_date(bool v) { this->show_date_ = v; }
+  void set_scanner(bool v) { this->scanner_ = v; }
+  bool scanner() const { return this->scanner_; }
   void show_message(const std::string &msg, float seconds = 10.0f);
   void clear_message() { this->message_.clear(); }
 
@@ -110,6 +112,12 @@ class EliteClock : public Component {
                            bool clock_font = false);
   void draw_text_right_(display::Display &it, int rx, int y, const char *s, int scale, Color c);
   void info_line_(char *buf, size_t len);
+  // radar scanner (replaces the big clock when switched on)
+  void init_contacts_();
+  void update_contacts_(float dt);
+  void contact_screen_(int k, int &px, int &py, int &ty) const;
+  int pick_contact_(int x, int y) const;
+  void draw_scanner_(display::Display &it, const Theme &th, bool valid, ESPTime &t);
 
   time::RealTimeClock *time_{nullptr};
   time::RealTimeClock *fallback_time_{nullptr};
@@ -204,6 +212,14 @@ class EliteClock : public Component {
   bool game_thrust_{false};
   const char *game_reason_{""};
   float view_off_[2]{0, 0};   // camera-space offset applied by draw_ship_()
+  // radar scanner: contact 0 is the ship on view (dead ahead), the rest drift around us
+  struct Contact { int ship; float ang, rad, w, hp, hw, hamp; uint8_t col; };
+  static const int NUM_CONTACTS = 5;
+  Contact contacts_[NUM_CONTACTS];
+  float scan_t_{0};
+  bool scanner_{false};
+  int target_{-1};  // contact tapped on the scanner, about to fly in
+  uint32_t target_t0_{0};
 
   std::string message_;
   uint32_t message_until_{0};
