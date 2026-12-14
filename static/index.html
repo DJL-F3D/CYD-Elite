@@ -18,6 +18,11 @@
     esp-web-install-button button[slot="activate"]:hover { background: #0ff; color: #000; }
     a { color: #0ff; }
     .small { color: #aaa; font-size: 0.85em; }
+    .shots { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+    .shots img.shot { margin: 8px 0; max-width: 320px; }
+    .card ul { color: #ddd; margin: 4px 0 8px; padding-left: 20px; }
+    .card li { margin: 3px 0; }
+    .card b { color: #0ff; }
   </style>
 </head>
 <body>
@@ -51,6 +56,42 @@
     <esp-web-install-button manifest="firmware/ili9341/manifest.json">
       <button slot="activate">Connect &amp; Install</button>
     </esp-web-install-button>
+  </div>
+
+  <div class="card">
+    <h2>What it does</h2>
+    <ul>
+      <li>41 ships from 6502 Second Processor Elite and Elite-A, tumbling over a starfield, in wireframe or shaded mode.</li>
+      <li>Lasers, explosions, hyperspace and docking when the ship changes. On the hour, the ship always explodes.</li>
+      <li>A <b>radar scanner</b> with ships drifting around you, and a <b>docking game</b>.</li>
+      <li>Every setting, including your Commander name, is a Home Assistant entity. New releases install themselves through the <b>Firmware</b> update entity.</li>
+    </ul>
+  </div>
+
+  <div class="shots">
+    <img class="shot" src="images/scanner.gif" alt="Radar scanner">
+    <img class="shot" src="images/docking-game.png" alt="Docking game">
+  </div>
+
+  <div class="card">
+    <h2>Touch controls</h2>
+    <ul>
+      <li><b>Tap the ship</b> or <b>swipe left</b>: next ship. <b>Swipe right</b>: previous ship.</li>
+      <li><b>Long press</b> (about 1 s): hide or show the ship stats. "Ship info off" or "Ship info on" appears to confirm it.</li>
+      <li><b>Tap the clock</b>: switch to the radar scanner and back. On the scanner, <b>tap a blip</b> to fly that ship in.</li>
+      <li><b>Swipe up</b>: start the docking game.</li>
+      <li>Any touch dismisses an in-flight message.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Docking game</h2>
+    <ul>
+      <li><b>Steer</b> by touching the space view: you turn towards the point you touch.</li>
+      <li><b>Thrust</b> by holding the clock panel. Let go to slow down.</li>
+      <li>Dock by arriving at the slot centred, slower than the red mark on the speed bar, with the slot lying level.</li>
+      <li>Each dock is a new level, with a faster roll and drift. A crash ends the game. Tap the result screen to go back to the clock.</li>
+    </ul>
   </div>
 
   <p class="small">Source and instructions: <a href="https://github.com/DJL-F3D/CYD-Elite">github.com/DJL-F3D/CYD-Elite</a><br>

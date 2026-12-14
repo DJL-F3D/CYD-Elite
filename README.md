@@ -17,7 +17,7 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
   - From **Elite-A**: Bushmaster, Chameleon, Dragon, Ghavial, Iguana, Monitor, Ophidian, Rattler and Shuttle Mk II.
 - Elite-style **hidden-line removal** (back-face culling with the original face normals). You can turn it off for a full wireframe.
 - **Shaded mode:** flat-shaded faces lit from the upper left, with engine vents and docking slots shown as dark recesses.
-  Choose Wireframe, Shaded, or Shaded + Edges.
+  Choose Wireframe, Shaded, or Shaded + Edges. Every ship shades, including the Thargon, Splinter and Alloy Plate.
 - Every ship **tumbles in a random direction**, at the speed you set with Rotation Speed.
 - Optional **random colour** for each new ship, chosen from a set of bright colours.
 - The clock's **IP address** shows above the stats for 30 seconds after it connects.
@@ -32,12 +32,13 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
   The small text always uses the BBC font, which is easier to read.
 - Header shows **Commander &lt;your name&gt;**, set from Home Assistant.
 - Bottom line shows the date, and cycles through the ship's stats from the blueprint: bounty, speed, energy, and laser/missiles.
+  Long-press the screen to hide or show the stats (a short "Ship info off/on" notice confirms it).
 - **Radar scanner:** tap the clock panel to swap the big clock for an Elite-style 3D scanner, with a smaller clock beside it.
   Ships drift around you, each on a stalk showing whether it's above or below. Tap a blip to fly that ship in, or tap
   anywhere else in the panel to get the big clock back. While it's on, the ship's stats move up into the space view.
 - **In-flight messages:** HA can flash a message on screen, e.g. "Doorbell" or "Washing done".
 - **5 colour themes:** Classic, Second Processor, Amber, Green Screen and Dangerous.
-- **Touch:** tap the space view or swipe left for the next ship, swipe right for the previous one, swipe up for the docking game, long-press to toggle ship stats. Any touch dismisses a message.
+- **Touch controls:** see [Using the touchscreen](#using-the-touchscreen) below.
 - **Docking game:** swipe up (or press **Docking Game** in HA) and fly into a rolling Coriolis station.
   Touch the space view to steer towards that point, and hold the clock panel to thrust. Arrive centred, under
   the safe speed (the red mark on the speed bar), with the slot lying level like the marks either side of the
@@ -54,6 +55,36 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
 ![Radar scanner](docs/images/scanner.gif)
 
 ![Themes](docs/images/themes.png)
+
+## Using the touchscreen
+
+The screen has two parts: the **space view** (the ship, top) and the **clock panel** (bottom).
+
+| Where | Gesture | What happens |
+|---|---|---|
+| Space view | Tap, or swipe left | Next ship |
+| Space view | Swipe right | Previous ship |
+| Anywhere | Swipe up | Start the docking game |
+| Anywhere | Long press (about 1 s) | Hide or show the ship stats. "Ship info off" or "Ship info on" appears to confirm it. |
+| Clock panel | Tap | Switch between the big clock and the radar scanner |
+| Scanner | Tap a blip | Target that ship. It flashes, then flies in with your ship change effect |
+| Anywhere | Any touch | Dismisses an in-flight message |
+
+Touches are ignored while an explosion, hyperspace or docking sequence is playing, except for toggling the scanner.
+
+**Radar scanner.** The ship you're looking at is the blip dead ahead, in its own colour. Four other ships drift
+around you, each on a stalk that shows whether it's above or below you. Stations have bigger blips. With the
+scanner on, the time and date move to the left of the panel, and the cycling ship stats move to the bottom right of the
+space view (after the IP address has gone). The **Radar Scanner** switch in Home Assistant does the same as tapping
+the clock panel, and stays in step with it.
+
+**Docking game.** Swipe up, or press **Docking Game** in Home Assistant. A Coriolis station rolls in front of you and drifts.
+- **Steer:** touch the space view; you turn towards the point you touch.
+- **Thrust:** hold the clock panel. Let go to slow back down to coasting speed.
+- **To dock**, arrive at the slot centred, slower than the safe speed (the red mark on the speed bar), and with the
+  slot lying level, like the marks either side of the attitude dial.
+- Each successful dock is a new level: the station rolls and drifts faster. A crash ends the game, and the result
+  screen shows your score and best. Tap it to go back to the clock (it also returns by itself).
 
 ## Which board do I have?
 
@@ -116,7 +147,8 @@ You can override any substitution from the variant file there, such as touch cal
 | Clock Font | select | BBC Micro / Executive (big clock digits only) |
 | Render Mode | select | Wireframe / Shaded / Shaded + Edges |
 | Radar Scanner | switch | Show the scanner in place of the big clock (tapping the clock panel also toggles it). |
-| 24 Hour Clock, Show Date, Show Ship Info, Starfield, Hidden Line Removal | switch | |
+| Show Ship Info | switch | The cycling ship stats. A long press on the screen also toggles it, and the switch follows. |
+| 24 Hour Clock, Show Date, Starfield, Hidden Line Removal | switch | |
 | Message | text | Type text to flash it on screen. Clear it to remove. |
 | Message Duration | number (s) | How long messages stay up. |
 | Backlight | light | Screen brightness. |

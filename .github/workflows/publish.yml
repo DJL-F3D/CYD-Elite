@@ -59,7 +59,7 @@ jobs:
       - name: Add installer page
         run: |
           cp -r static/* site/
-          mkdir -p site/images && cp docs/images/*.png site/images/
+          mkdir -p site/images && cp docs/images/*.png docs/images/*.gif site/images/
       # A unique artifact name per attempt, so "Re-run jobs" works
       - uses: actions/upload-pages-artifact@v5
         with:
