@@ -58,6 +58,11 @@ static const Color RANDOM_COLOURS[] = {
 };
 static const int NUM_RANDOM_COLOURS = sizeof(RANDOM_COLOURS) / sizeof(RANDOM_COLOURS[0]);
 static const uint32_t IP_SHOW_MS = 30000;
+// radar scanner, in the clock panel
+static const int SCAN_CX = 209, SCAN_CY = 209;  // centre
+static const int SCAN_RX = 100, SCAN_RY = 24;   // half-width and half-height of the ellipse
+static const float SCAN_STALK = 16.0f;          // stalk length for a contact at full height
+static const uint32_t SCAN_TARGET_MS = 700;     // how long a tapped blip shows as targeted
 
 // Laser power -> description (Elite's laser power units)
 static const char *laser_name(uint8_t p) {
@@ -198,6 +203,7 @@ void EliteClock::setup() {
     s.z = 0.05f + frand() * 0.95f;
   }
   this->set_ship(0, true);
+  this->init_contacts_();
   this->last_frame_ = millis();
 }
 
@@ -224,6 +230,13 @@ void EliteClock::loop() {
         this->change_ship_(this->next_index_(), true, true);  // stations dock instead
       }
     }
+  }
+  // A blip tapped on the scanner flies in after a moment's targeting
+  if (this->target_ >= 0 && millis() - this->target_t0_ >= SCAN_TARGET_MS) {
+    int s = this->contacts_[this->target_].ship;
+    this->target_ = -1;
+    if (this->phase_ == PHASE_SHOW)
+      this->change_ship_(s);
   }
   // Long press on the touchscreen toggles the ship info line
   if (this->touching_ && !this->long_fired_ && millis() - this->touch_t0_ > 900) {
@@ -356,6 +369,15 @@ void EliteClock::change_ship_(int index, bool force_explode, bool allow_dock) {
   if (index >= NUM_SHIPS)
     index = 0;
   this->last_change_ = millis();
+  // If the new ship is out there on the scanner, the old one takes its place
+  if (index != this->ship_) {
+    for (int k = 1; k < NUM_CONTACTS; k++) {
+      if (this->contacts_[k].ship == index) {
+        this->contacts_[k].ship = this->ship_;
+        break;
+      }
+    }
+  }
   if (this->phase_ != PHASE_SHOW) {
     this->pending_ = index;  // already mid-effect: just retarget
     return;
@@ -1316,6 +1338,7 @@ void EliteClock::draw(display::Display &it) {
 
   it.fill(Color::BLACK);
   this->update_motion_(dt);
+  this->update_contacts_(dt);
 
   // ---- space view ----
   this->update_phase_();
@@ -1352,10 +1375,15 @@ void EliteClock::draw(display::Display &it) {
   // ship name at the bottom of the space view
   // IP address for 30 s after it is first known, just above the stats line;
   // the ship name moves up a line while it's showing
+  // With the scanner on, the cycling ship stats take that spot once the IP has gone
   int name_y = DIVIDER_Y - 13;
   if (!this->ip_.empty() && millis() - this->ip_t0_ < IP_SHOW_MS) {
     snprintf(buf, sizeof(buf), "IP %s", this->ip_.c_str());
     this->draw_text_right_(it, SCREEN_W - 6, DIVIDER_Y - 11, buf, 1, th.text);
+    name_y = DIVIDER_Y - 24;
+  } else if (this->scanner_ && this->show_info_ && (this->phase_ == PHASE_SHOW || this->phase_ == PHASE_LASER)) {
+    this->info_line_(buf, sizeof(buf));
+    this->draw_text_right_(it, SCREEN_W - 6, DIVIDER_Y - 11, buf, 1, th.accent);
     name_y = DIVIDER_Y - 24;
   }
   if (this->phase_ == PHASE_HYPERSPACE)
@@ -1364,7 +1392,10 @@ void EliteClock::draw(display::Display &it) {
     this->draw_text_centered_(it, SCREEN_W / 2, name_y, "Docking", 1, th.accent);
   else if (this->phase_ == PHASE_TUNNEL)
     this->draw_text_centered_(it, SCREEN_W / 2, name_y, "Launching", 1, th.accent);
-  else if (this->phase_ == PHASE_SHOW || this->phase_ == PHASE_LASER)
+  else if (this->target_ >= 0) {
+    snprintf(buf, sizeof(buf), "Target: %s", SHIPS[this->contacts_[this->target_].ship].name);
+    this->draw_text_centered_(it, SCREEN_W / 2, name_y, buf, 1, th.accent);
+  } else if (this->phase_ == PHASE_SHOW || this->phase_ == PHASE_LASER)
     this->draw_text_centered_(it, SCREEN_W / 2, name_y, SHIPS[this->ship_].name, 1, th.accent);
 
   // flashing in-flight message
@@ -1380,9 +1411,13 @@ void EliteClock::draw(display::Display &it) {
   it.rectangle(0, 0, SCREEN_W, SCREEN_H, th.frame);
   it.horizontal_line(0, DIVIDER_Y, SCREEN_W, th.frame);
 
-  // ---- clock ----
+  // ---- clock (or the scanner, with a small clock beside it) ----
   ESPTime t;
   bool valid = this->get_time_(t);
+  if (this->scanner_) {
+    this->draw_scanner_(it, th, valid, t);
+    return;
+  }
   const int scale = 5;  // 40 px tall digits
   const int clock_y = DIVIDER_Y + 6;
   if (valid) {
@@ -1423,6 +1458,178 @@ void EliteClock::draw(display::Display &it) {
 }
 
 // ---------------------------------------------------------------------------
+// Radar scanner: an ellipse in the clock panel. Each blip sits on a stalk that
+// shows how far above or below us it is. Contact 0 is the ship on view, dead
+// ahead; the others drift slowly around us.
+// ---------------------------------------------------------------------------
+void EliteClock::init_contacts_() {
+  for (int k = 0; k < NUM_CONTACTS; k++) {
+    Contact &c = this->contacts_[k];
+    c.ship = this->ship_;
+    if (k > 0) {
+      // a different ship from everything else on the scanner (not the logo)
+      for (int tries = 0; tries < 50; tries++) {
+        c.ship = random_uint32() % NUM_SHIPS;
+        bool clash = c.ship == this->ship_ || strcmp(SHIPS[c.ship].name, "Elite Logo") == 0;
+        for (int j = 1; j < k; j++)
+          clash |= this->contacts_[j].ship == c.ship;
+        if (!clash)
+          break;
+      }
+    }
+    // spread the others around the compass, at a range of distances
+    c.ang = 6.2832f * k / (NUM_CONTACTS - 1) + (frand() - 0.5f) * 0.9f;
+    c.rad = 0.4f + frand() * 0.5f;
+    c.w = (0.03f + frand() * 0.06f) * (frand() < 0.5f ? -1.0f : 1.0f);
+    c.hp = frand() * 6.2832f;
+    c.hw = 0.2f + frand() * 0.4f;
+    c.hamp = 0.3f + frand() * 0.7f;
+    c.col = random_uint32() % NUM_RANDOM_COLOURS;
+  }
+}
+
+void EliteClock::update_contacts_(float dt) {
+  this->scan_t_ += dt;
+  for (int k = 1; k < NUM_CONTACTS; k++) {
+    Contact &c = this->contacts_[k];
+    c.ang += c.w * dt;
+    c.hp += c.hw * dt;
+    if (c.ang > 6.2832f)
+      c.ang -= 6.2832f;
+    if (c.ang < 0)
+      c.ang += 6.2832f;
+    if (c.hp > 6.2832f)
+      c.hp -= 6.2832f;
+  }
+}
+
+// Screen position of a contact: (px, py) on the scanner plane, ty the top of its stalk
+void EliteClock::contact_screen_(int k, int &px, int &py, int &ty) const {
+  float x, z, h;
+  if (k == 0) {
+    x = 0.0f;
+    z = 0.55f;
+    h = 0.35f + 0.1f * sinf(this->scan_t_ * 0.8f);
+  } else {
+    const Contact &c = this->contacts_[k];
+    float r = c.rad * (1.0f + 0.08f * sinf(c.hp * 0.7f));
+    x = r * cosf(c.ang);
+    z = r * sinf(c.ang);
+    h = c.hamp * sinf(c.hp);
+  }
+  px = SCAN_CX + (int) lroundf(x * SCAN_RX);
+  py = SCAN_CY - (int) lroundf(z * SCAN_RY);
+  ty = py - (int) lroundf(h * SCAN_STALK);
+  if (ty < DIVIDER_Y + 3)
+    ty = DIVIDER_Y + 3;
+  if (ty > SCREEN_H - 4)
+    ty = SCREEN_H - 4;
+}
+
+// The contact (1..) nearest a tap, or -1. Generous, as the touch panel isn't precise.
+int EliteClock::pick_contact_(int x, int y) const {
+  int best = -1, best_d = 18 * 18;
+  for (int k = 1; k < NUM_CONTACTS; k++) {
+    int px, py, ty;
+    this->contact_screen_(k, px, py, ty);
+    int lo = std::min(py, ty), hi = std::max(py, ty);
+    int ny = y < lo ? lo : (y > hi ? hi : y);  // nearest point on the stalk
+    int d = (x - px) * (x - px) + (y - ny) * (y - ny);
+    if (d < best_d) {
+      best_d = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+void EliteClock::draw_scanner_(display::Display &it, const Theme &th, bool valid, ESPTime &t) {
+  char buf[24];
+  // small clock and date on the left
+  const int y0 = DIVIDER_Y + 8;
+  if (valid) {
+    int hour = t.hour;
+    const char *ampm = nullptr;
+    if (!this->use_24h_) {
+      ampm = hour < 12 ? "AM" : "PM";
+      hour = hour % 12;
+      if (hour == 0)
+        hour = 12;
+    }
+    char colon = (t.second % 2) == 0 ? ':' : ' ';
+    if (this->use_24h_)
+      snprintf(buf, sizeof(buf), "%02d%c%02d", hour, colon, t.minute);
+    else
+      snprintf(buf, sizeof(buf), "%d%c%02d", hour, colon, t.minute);
+    this->draw_text_(it, 6, y0, buf, 2, th.text, true);
+    if (ampm != nullptr)
+      this->draw_text_(it, 6 + (int) strlen(buf) * 16 + 2, y0 + 8, ampm, 1, th.text);
+    if (this->show_date_) {
+      size_t n = t.strftime(buf, sizeof(buf), "%a");
+      buf[n] = 0;
+      this->draw_text_(it, 6, y0 + 22, buf, 1, th.text);
+      n = t.strftime(buf, sizeof(buf), "%d %b");
+      buf[n] = 0;
+      this->draw_text_(it, 6, y0 + 34, buf, 1, th.text);
+    }
+  } else {
+    this->draw_text_(it, 6, y0, "--:--", 2, th.text, true);
+  }
+
+  // the scanner: outer and inner range rings, cross-hairs and the field of view
+  const Color dim(th.frame.r / 2, th.frame.g / 2, th.frame.b / 2);
+  const int SEG = 48;
+  int ox = SCAN_CX + SCAN_RX, oy = SCAN_CY, ix = SCAN_CX + SCAN_RX / 2, iy = SCAN_CY;
+  for (int i = 1; i <= SEG; i++) {
+    float a = 6.2832f * i / SEG;
+    float ca = cosf(a), sa = sinf(a);
+    int nx = SCAN_CX + (int) lroundf(ca * SCAN_RX), ny = SCAN_CY - (int) lroundf(sa * SCAN_RY);
+    int mx = SCAN_CX + (int) lroundf(ca * SCAN_RX * 0.5f), my = SCAN_CY - (int) lroundf(sa * SCAN_RY * 0.5f);
+    it.line(ix, iy, mx, my, dim);
+    it.line(ox, oy, nx, ny, th.frame);
+    ox = nx;
+    oy = ny;
+    ix = mx;
+    iy = my;
+  }
+  it.horizontal_line(SCAN_CX - SCAN_RX, SCAN_CY, 2 * SCAN_RX, dim);
+  it.vertical_line(SCAN_CX, SCAN_CY - SCAN_RY, 2 * SCAN_RY, dim);
+  int vx = (int) lroundf(SCAN_RX * 0.5f), vy = (int) lroundf(SCAN_RY * 0.866f);
+  it.line(SCAN_CX, SCAN_CY, SCAN_CX - vx, SCAN_CY - vy, dim);
+  it.line(SCAN_CX, SCAN_CY, SCAN_CX + vx, SCAN_CY - vy, dim);
+  // our own ship in the middle
+  it.line(SCAN_CX, SCAN_CY - 2, SCAN_CX - 3, SCAN_CY + 2, th.text);
+  it.line(SCAN_CX, SCAN_CY - 2, SCAN_CX + 3, SCAN_CY + 2, th.text);
+  it.horizontal_line(SCAN_CX - 3, SCAN_CY + 2, 7, th.text);
+
+  // blips, the ones furthest away first
+  int order[NUM_CONTACTS], pys[NUM_CONTACTS];
+  for (int k = 0; k < NUM_CONTACTS; k++) {
+    int px, ty;
+    this->contact_screen_(k, px, pys[k], ty);
+    order[k] = k;
+  }
+  for (int i = 1; i < NUM_CONTACTS; i++)
+    for (int j = i; j > 0 && pys[order[j]] < pys[order[j - 1]]; j--)
+      std::swap(order[j], order[j - 1]);
+  bool showing = this->phase_ == PHASE_SHOW || this->phase_ == PHASE_LASER;
+  for (int i = 0; i < NUM_CONTACTS; i++) {
+    int k = order[i];
+    if (k == 0 && !showing)
+      continue;  // the ship on view is exploding or we're in hyperspace
+    int px, py, ty;
+    this->contact_screen_(k, px, py, ty);
+    int ship = k == 0 ? this->ship_ : this->contacts_[k].ship;
+    Color c = k == 0 ? this->ship_col_() : RANDOM_COLOURS[this->contacts_[k].col];
+    it.vertical_line(px, std::min(py, ty), abs(py - ty) + 1, c);
+    int w = this->is_station_(ship) ? 3 : 2;
+    it.filled_rectangle(px - w, ty - 1, 2 * w + 1, 3, c);
+    if (k == this->target_ && ((millis() / 150) % 2 == 0))
+      it.rectangle(px - 6, ty - 5, 13, 11, th.text);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Touch: tap = next ship, swipe left/right = next/previous,
 //        long press = toggle ship info, any touch dismisses a message
 // ---------------------------------------------------------------------------
@@ -1449,10 +1656,31 @@ void EliteClock::touch_end() {
     this->message_.clear();
     return;
   }
-  if (this->phase_ != PHASE_SHOW)
-    return;  // let the effect finish
   int dx = this->touch_x_ - this->touch_x0_;
   int dy = this->touch_y_ - this->touch_y0_;
+  bool tap = dx * dx + dy * dy < 25 * 25;
+  // Tap the clock panel: turn the scanner on. With it on, tap a blip to fly that
+  // ship in, or tap anywhere else down there to go back to the big clock.
+  if (tap && this->touch_y0_ > DIVIDER_Y) {
+    if (!this->scanner_) {
+      this->scanner_ = true;
+    } else {
+      int k = this->pick_contact_(this->touch_x0_, this->touch_y0_);
+      if (k > 0) {
+        if (this->phase_ == PHASE_SHOW && this->target_ < 0) {
+          this->target_ = k;
+          this->target_t0_ = millis();
+        }
+      } else {
+        this->scanner_ = false;
+        this->target_ = -1;
+      }
+    }
+    ESP_LOGD(TAG, "Scanner %s", this->scanner_ ? "on" : "off");
+    return;
+  }
+  if (this->phase_ != PHASE_SHOW)
+    return;  // let the effect finish
   if (dx > 50 && abs(dx) > abs(dy)) {
     this->prev_ship();  // swipe right -> previous
   } else if (dx < -50 && abs(dx) > abs(dy)) {

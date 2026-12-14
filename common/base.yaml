@@ -519,6 +519,17 @@ switch:
     turn_off_action:
       - lambda: id(elite).set_random_colour(false);
   - platform: template
+    id: radar_scanner
+    name: Radar Scanner
+    icon: mdi:radar
+    # tapping the clock panel also turns it on and off, so read the state back
+    lambda: return id(elite).scanner();
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - lambda: id(elite).set_scanner(true);
+    turn_off_action:
+      - lambda: id(elite).set_scanner(false);
+  - platform: template
     id: fire_lasers
     name: Fire Lasers
     icon: mdi:laser-pointer
