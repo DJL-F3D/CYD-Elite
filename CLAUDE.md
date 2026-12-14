@@ -91,6 +91,9 @@ things work and what has gone wrong before.
   workflow fix, publish from `main` with `gh workflow run publish.yml --ref main`.
 - Memory: about 32% static RAM plus the 76.8 KB frame buffer, plus TLS during update checks. Keep an eye on free
   heap if you add large features.
+- **Touch on the dual-USB ST7789 board is rotated 90° from the display.** Before 1.7.2 a sideways swipe started the
+  game and up/down changed ships. The ST7789 variant now sets `touch_swap_xy: true` and `touch_mirror_y: true`
+  (ESPHome swaps raw x/y *before* calibration and mirroring). The ILI9342 variant is untested.
 - The YAML string `"Docking computer: ON"` broke parsing (colon in a plain scalar). Quote lambdas that contain colons.
 
 ## Testing
