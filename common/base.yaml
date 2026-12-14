@@ -480,7 +480,8 @@ switch:
     name: Show Ship Info
     icon: mdi:information-outline
     entity_category: config
-    optimistic: true
+    # a long press on the screen also toggles it, so read the state back
+    lambda: return id(elite).show_info();
     restore_mode: RESTORE_DEFAULT_ON
     turn_on_action:
       - lambda: id(elite).set_show_info(true);

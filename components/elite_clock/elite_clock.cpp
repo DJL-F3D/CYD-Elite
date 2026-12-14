@@ -250,6 +250,7 @@ void EliteClock::loop() {
     if (dx * dx + dy * dy < 25 * 25) {
       this->long_fired_ = true;
       this->show_info_ = !this->show_info_;
+      this->show_message(this->show_info_ ? "Ship info on" : "Ship info off", 2);
       ESP_LOGD(TAG, "Long press: ship info %s", this->show_info_ ? "on" : "off");
     }
   }
@@ -1782,6 +1783,9 @@ void EliteClock::stop_dock_game() {
   if (this->game_ == GAME_OFF)
     return;
   this->game_ = GAME_OFF;
+  // A finger still held from the game (thrust or steering) must not count as a
+  // long press or a tap once we're back on the clock
+  this->long_fired_ = true;
   this->view_off_[0] = this->view_off_[1] = 0;
   this->message_.clear();
   this->set_ship(this->game_saved_ship_, true);
