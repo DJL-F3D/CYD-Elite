@@ -16,6 +16,10 @@ jobs:
         variant: [st7789, ili9342, ili9341]
     steps:
       - uses: actions/checkout@v5
+      # The variant files pull the component from main; build against this
+      # checkout's component instead, so a PR that changes both still compiles.
+      - name: Use the local component
+        run: sed -i 's#source: github://DJL-F3D/CYD-Elite@main#source: { type: local, path: components }#' cyd-elite-${{ matrix.variant }}.yaml
       - name: Build firmware
         uses: esphome/build-action@v8.1.0
         with:
