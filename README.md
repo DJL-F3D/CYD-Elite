@@ -34,14 +34,19 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
 - Bottom line shows the date, and cycles through the ship's stats from the blueprint: bounty, speed, energy, and laser/missiles.
 - **In-flight messages:** HA can flash a message on screen, e.g. "Doorbell" or "Washing done".
 - **5 colour themes:** Classic, Second Processor, Amber, Green Screen and Dangerous.
-- **Touch:** tap or swipe left for the next ship, swipe right for the previous one, long-press to toggle ship stats. Any touch dismisses a message.
+- **Touch:** tap or swipe left for the next ship, swipe right for the previous one, swipe up for the docking game, long-press to toggle ship stats. Any touch dismisses a message.
+- **Docking game:** swipe up (or press **Docking Game** in HA) and fly into a rolling Coriolis station.
+  Touch the space view to steer towards that point, and hold the clock panel to thrust. Arrive centred, under
+  the safe speed (the red mark on the speed bar), with the slot lying level like the marks either side of the
+  attitude dial. Each dock speeds up the roll and the drift; a crash ends the game. Tap the result screen to
+  go back to the clock.
 - Auto-cycling ships (sequential or random), auto-brightness from the on-board light sensor, and the RGB LED exposed as a light.
 - Time and time zone come from Home Assistant, with SNTP as a fallback.
 - One-click **web installer** and **automatic firmware updates** from GitHub Pages, the same approach as [espcontrol](https://github.com/jtenniswood/espcontrol).
 
 ![Lasers](docs/images/lasers.png) ![Explosion and hyperspace](docs/images/explosion.gif) ![Docking](docs/images/docking.gif)
 
-![Shaded mode](docs/images/shaded.png)
+![Shaded mode](docs/images/shaded.png) ![Docking game](docs/images/docking-game.png)
 
 ![Themes](docs/images/themes.png)
 
@@ -93,6 +98,7 @@ You can override any substitution from the variant file there, such as touch cal
 | Ship | select | Shows the current ship; choose one to display it. |
 | Next / Previous / Random Ship | button | |
 | Explode Ship | button | Blow up the current ship and hyperspace to the next. |
+| Docking Game | button | Start the docking minigame on the screen. |
 | Ship Change Effect | select | None / Hyperspace / Explosion / Explosion + Hyperspace |
 | Hourly Explosion | switch | Explode and jump to a new ship on the hour. If a station is showing, you dock instead. |
 | Random Ship Colour | switch | Pick a bright random colour for each new ship (overrides the theme's ship colour). |

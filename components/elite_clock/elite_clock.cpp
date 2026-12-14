@@ -208,6 +208,12 @@ void EliteClock::dump_config() {
 }
 
 void EliteClock::loop() {
+  if (this->game_ != GAME_OFF) {
+    ESPTime now;
+    if (this->get_time_(now))
+      this->last_hour_ = now.hour;  // no hourly explosion straight after the game
+    return;  // the minigame owns the screen and the touch input
+  }
   // Automatic ship cycling
   if (this->auto_cycle_ && this->cycle_ms_ > 0 && millis() - this->last_change_ >= this->cycle_ms_) {
     this->change_ship_(this->next_index_());
@@ -356,6 +362,10 @@ void EliteClock::change_ship_(int index, bool force_explode, bool allow_dock) {
   if (index >= NUM_SHIPS)
     index = 0;
   this->last_change_ = millis();
+  if (this->game_ != GAME_OFF) {
+    this->game_saved_ship_ = index;  // show it once the game is over
+    return;
+  }
   if (this->phase_ != PHASE_SHOW) {
     this->pending_ = index;  // already mid-effect: just retarget
     return;
@@ -1042,8 +1052,8 @@ bool EliteClock::build_geo_faces_() {
 }
 
 void EliteClock::update_motion_(float dt) {
-  if (this->phase_ == PHASE_DOCK)
-    return;  // the docking sequence drives the attitude and distance
+  if (this->phase_ == PHASE_DOCK || this->game_ != GAME_OFF)
+    return;  // the docking sequence / minigame drives the attitude and distance
   // Tumble at this ship's (random) rates
   float k = this->rot_speed_ / 5.0f;
   mat_rotate(this->m_, 0, this->tumble_[0] * k * dt);
@@ -1100,6 +1110,8 @@ void EliteClock::draw_ship_(display::Display &it) {
   for (int i = 0; i < s.num_verts && i < 64; i++) {
     float v[3];
     mat_apply(this->m_, s.verts[i].x, s.verts[i].y, s.verts[i].z, v);
+    v[0] += this->view_off_[0];
+    v[1] += this->view_off_[1];
     float z = v[2] + this->dist_;
     pz[i] = z;
     ok[i] = z > 1.0f;
@@ -1126,6 +1138,8 @@ void EliteClock::draw_ship_(display::Display &it) {
       float n[3], p[3];
       mat_apply(this->m_, this->face_n_[f][0], this->face_n_[f][1], this->face_n_[f][2], n);
       mat_apply(this->m_, this->face_pt_[f][0], this->face_pt_[f][1], this->face_pt_[f][2], p);
+      p[0] += this->view_off_[0];
+      p[1] += this->view_off_[1];
       p[2] += this->dist_;
       depth[f] = p[2];
       // visible if the normal points back towards the camera at the origin
@@ -1281,6 +1295,16 @@ void EliteClock::draw(display::Display &it) {
   }
 
   it.fill(Color::BLACK);
+  if (this->game_ != GAME_OFF) {
+    this->update_game_(dt);
+    if (this->game_ != GAME_OFF) {
+      this->draw_game_view_(it, dt);
+      it.rectangle(0, 0, SCREEN_W, SCREEN_H, th.frame);
+      it.horizontal_line(0, DIVIDER_Y, SCREEN_W, th.frame);
+      this->draw_game_hud_(it);
+      return;
+    }
+  }
   this->update_motion_(dt);
 
   // ---- space view ----
@@ -1389,8 +1413,8 @@ void EliteClock::draw(display::Display &it) {
 }
 
 // ---------------------------------------------------------------------------
-// Touch: tap = next ship, swipe left/right = next/previous,
-//        long press = toggle ship info, any touch dismisses a message
+// Touch: tap = next ship, swipe left/right = next/previous, swipe up = docking
+//        game, long press = toggle ship info, any touch dismisses a message
 // ---------------------------------------------------------------------------
 void EliteClock::touch_start(int x, int y) {
   this->touching_ = true;
@@ -1409,6 +1433,12 @@ void EliteClock::touch_end() {
   if (!this->touching_)
     return;
   this->touching_ = false;
+  if (this->game_ != GAME_OFF) {
+    // in the game, touches steer and thrust; a tap on the result screen leaves it
+    if (this->game_ == GAME_OVER && millis() - this->game_t0_ > 1000)
+      this->stop_dock_game();
+    return;
+  }
   if (this->long_fired_)
     return;
   if (!this->message_.empty()) {
@@ -1423,9 +1453,328 @@ void EliteClock::touch_end() {
     this->prev_ship();  // swipe right -> previous
   } else if (dx < -50 && abs(dx) > abs(dy)) {
     this->next_ship();  // swipe left -> next
+  } else if (dy < -50 && abs(dy) > abs(dx)) {
+    this->start_dock_game();  // swipe up -> docking minigame
   } else if (dx * dx + dy * dy < 25 * 25) {
     this->next_ship();  // tap
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Docking minigame. The station rolls in front of us with its slot facing our
+// way. Touch the space view to steer towards that point (the station drifts),
+// hold the clock panel to thrust, and arrive with the slot lying level, centred
+// and below the safe speed. Each dock speeds up the roll and the drift.
+// ---------------------------------------------------------------------------
+static const float GAME_START_DIST = 1500.0f;
+static const float GAME_BASE_SPEED = 80.0f;   // coasting speed (units/s)
+static const float GAME_MAX_SPEED = 420.0f;
+static const float GAME_SAFE_SPEED = 230.0f;  // faster than this at the slot = crash
+static const float GAME_SLOT_R = 28.0f;       // how far off-centre we may be (units)
+static const float GAME_STEER = 95.0f;        // sideways steering rate (units/s)
+static const uint32_t GAME_CRASH_MS = 1400;
+static const uint32_t GAME_OVER_MS = 10000;
+static const Color GAME_RED(255, 60, 60);
+static const Color GAME_GREEN(60, 255, 90);
+
+// how far the slot is from lying level (0 = level, pi/2 = upright)
+static float slot_tilt(float roll) {
+  float a = fmodf(roll, 3.14159265f);
+  if (a < 0)
+    a += 3.14159265f;
+  return fabsf(a - 1.5707963f);
+}
+
+static float game_tolerance(int level) {
+  float t = 0.32f - 0.02f * (level - 1);  // about 18 degrees, tightening to 11
+  return t < 0.19f ? 0.19f : t;
+}
+
+void EliteClock::start_dock_game() {
+  if (this->game_ != GAME_OFF)
+    return;
+  int station = -1;
+  for (int i = 0; i < NUM_SHIPS; i++)
+    if (strcmp(SHIPS[i].name, "Coriolis Station") == 0)
+      station = i;
+  if (station < 0)
+    return;
+  this->game_saved_ship_ = this->ship_;
+  this->phase_ = PHASE_SHOW;  // cut short any effect that was playing
+  this->set_ship(station, false);
+  this->touching_ = false;
+  float front = 0;
+  for (int i = 0; i < SHIPS[station].num_verts; i++)
+    front = std::max(front, (float) SHIPS[station].verts[i].z);
+  this->dock_front_ = front;
+  this->game_level_ = 1;
+  this->game_score_ = 0;
+  this->new_dock_round_();
+  this->show_message("Steer: touch view  Thrust: hold panel", 5);
+  ESP_LOGI(TAG, "Docking game started");
+}
+
+void EliteClock::stop_dock_game() {
+  if (this->game_ == GAME_OFF)
+    return;
+  this->game_ = GAME_OFF;
+  this->view_off_[0] = this->view_off_[1] = 0;
+  this->message_.clear();
+  this->set_ship(this->game_saved_ship_, true);
+  ESP_LOGI(TAG, "Docking game over: score %d (best %d)", this->game_score_, this->game_best_);
+}
+
+void EliteClock::new_dock_round_() {
+  this->game_ = GAME_FLY;
+  this->game_t0_ = millis();
+  this->dist_ = GAME_START_DIST;
+  this->game_speed_ = GAME_BASE_SPEED;
+  this->game_roll_ = frand() * 6.2832f;
+  float spin = 0.55f + 0.12f * (this->game_level_ - 1);
+  if (spin > 1.6f)
+    spin = 1.6f;
+  this->game_spin_ = (random_uint32() & 1) ? spin : -spin;
+  float a = frand() * 6.2832f, r = 60.0f + frand() * 70.0f;
+  this->game_off_[0] = cosf(a) * r;
+  this->game_off_[1] = sinf(a) * r;
+  float da = frand() * 6.2832f, dv = 10.0f + 5.0f * (this->game_level_ - 1);
+  this->game_drift_[0] = cosf(da) * dv;
+  this->game_drift_[1] = sinf(da) * dv;
+  this->game_thrust_ = false;
+}
+
+void EliteClock::update_game_(float dt) {
+  uint32_t el = millis() - this->game_t0_;
+  if (this->game_ == GAME_DOCKED) {
+    if (el >= TUNNEL_MS) {
+      this->game_level_++;
+      this->new_dock_round_();
+      char buf[24];
+      snprintf(buf, sizeof(buf), "Level %d", this->game_level_);
+      this->show_message(buf, 2.5f);
+    }
+    return;
+  }
+  if (this->game_ == GAME_CRASH) {
+    if (el >= GAME_CRASH_MS) {
+      this->game_ = GAME_OVER;
+      this->game_t0_ = millis();
+    }
+    return;
+  }
+  if (this->game_ == GAME_OVER) {
+    if (el >= GAME_OVER_MS)
+      this->stop_dock_game();
+    return;
+  }
+
+  // ---- flying ----
+  this->game_thrust_ = this->touching_ && this->touch_y_ > DIVIDER_Y;
+  if (this->game_thrust_)
+    this->game_speed_ = std::min(GAME_MAX_SPEED, this->game_speed_ + 260.0f * dt);
+  else
+    this->game_speed_ = std::max(GAME_BASE_SPEED, this->game_speed_ - 200.0f * dt);
+  this->dist_ -= this->game_speed_ * dt;
+
+  // steer towards the touched point: whatever is there swings towards the centre
+  if (this->touching_ && this->touch_y_ < DIVIDER_Y) {
+    float fx = this->touch_x_ - SHIP_CX, fy = SHIP_CY - this->touch_y_;
+    float l = sqrtf(fx * fx + fy * fy);
+    if (l > 2.0f) {
+      float k = std::min(1.0f, l / 60.0f) * GAME_STEER * dt / l;
+      this->game_off_[0] -= fx * k;
+      this->game_off_[1] -= fy * k;
+    }
+  }
+  // the station wanders, changing direction slowly
+  float turn = frand_s() * 1.5f * dt, c = cosf(turn), s = sinf(turn);
+  float dx = this->game_drift_[0], dy = this->game_drift_[1];
+  this->game_drift_[0] = c * dx - s * dy;
+  this->game_drift_[1] = s * dx + c * dy;
+  float lim = this->dist_ * 0.5f;  // keep it on screen
+  for (int i = 0; i < 2; i++) {
+    this->game_off_[i] += this->game_drift_[i] * dt;
+    this->game_off_[i] = std::max(-lim, std::min(lim, this->game_off_[i]));
+  }
+
+  // the station rolls about its slot axis, slot facing us
+  this->game_roll_ += this->game_spin_ * dt;
+  if (this->game_roll_ > 6.2832f)
+    this->game_roll_ -= 6.2832f;
+  else if (this->game_roll_ < 0)
+    this->game_roll_ += 6.2832f;
+  float rc = cosf(this->game_roll_), rs = sinf(this->game_roll_);
+  float tm[3][3] = {{-rc, -rs, 0}, {-rs, rc, 0}, {0, 0, -1}};
+  memcpy(this->m_, tm, sizeof(tm));
+  this->view_off_[0] = this->game_off_[0];
+  this->view_off_[1] = this->game_off_[1];
+
+  // reached the slot?
+  if (this->dist_ > this->dock_front_ + 24.0f)
+    return;
+  float off = sqrtf(this->game_off_[0] * this->game_off_[0] + this->game_off_[1] * this->game_off_[1]);
+  float tilt = slot_tilt(this->game_roll_), tol = game_tolerance(this->game_level_);
+  this->game_reason_ = nullptr;
+  if (this->game_speed_ > GAME_SAFE_SPEED)
+    this->game_reason_ = "Too fast!";
+  else if (off > GAME_SLOT_R)
+    this->game_reason_ = "Missed the slot";
+  else if (tilt > tol)
+    this->game_reason_ = "Slot not level";
+  this->game_t0_ = millis();
+  if (this->game_reason_ != nullptr) {
+    this->game_ = GAME_CRASH;
+    this->game_best_ = std::max(this->game_best_, this->game_score_);
+    this->message_.clear();
+    ESP_LOGD(TAG, "Crash: %s (speed %.0f, off %.0f, tilt %.0f deg)", this->game_reason_, this->game_speed_, off,
+             tilt * 57.3f);
+  } else {
+    int pts = 100 * this->game_level_ + (int) (50.0f * (1.0f - tilt / tol)) + (int) (50.0f * (1.0f - off / GAME_SLOT_R));
+    this->game_score_ += pts;
+    this->game_best_ = std::max(this->game_best_, this->game_score_);
+    this->game_ = GAME_DOCKED;
+    this->phase_start_ = this->game_t0_;  // draw_tunnel_() times itself from this
+    char buf[24];
+    snprintf(buf, sizeof(buf), "Docked! +%d", pts);
+    this->show_message(buf, 2.0f);
+  }
+}
+
+void EliteClock::draw_game_view_(display::Display &it, float dt) {
+  const Theme &th = THEMES[this->theme_];
+  uint32_t el = millis() - this->game_t0_;
+  char buf[48];
+  if (this->game_ == GAME_FLY) {
+    if (this->starfield_)
+      this->draw_stars_(it, dt, this->game_speed_ / GAME_BASE_SPEED);
+    this->draw_ship_(it);
+    // gunsight-style crosshair marks our flight path
+    const int cx = SHIP_CX, cy = SHIP_CY;
+    it.horizontal_line(cx - 12, cy, 7, th.text);
+    it.horizontal_line(cx + 6, cy, 7, th.text);
+    it.vertical_line(cx, cy - 12, 7, th.text);
+    it.vertical_line(cx, cy + 6, 7, th.text);
+  } else if (this->game_ == GAME_DOCKED) {
+    if (this->starfield_)
+      this->draw_stars_(it, dt, 6.0f + 40.0f * el / (float) TUNNEL_MS);
+    this->draw_tunnel_(it);
+  } else if (this->game_ == GAME_CRASH) {
+    // white flash, then the canopy cracks and the screen fills with static
+    it.start_clipping(display::Rect(VIEW_X, VIEW_Y, VIEW_W, VIEW_H));
+    if (el < 140) {
+      it.filled_rectangle(VIEW_X, VIEW_Y, VIEW_W, VIEW_H, Color(255, 255, 255));
+    } else {
+      float f = 1.0f - (el - 140) / (float) (GAME_CRASH_MS - 140);
+      int n = (int) (160 * f);
+      for (int i = 0; i < n; i++) {
+        int x = VIEW_X + random_uint32() % VIEW_W, y = VIEW_Y + random_uint32() % VIEW_H;
+        it.horizontal_line(x, y, 2 + random_uint32() % 10, (i & 1) ? GAME_RED : th.text);
+      }
+      // cracks radiating from the impact point (fixed pattern, seeded by the round)
+      uint32_t seed = this->game_t0_ | 1;
+      for (int k = 0; k < 7; k++) {
+        float a = k * 0.9f + (seed % 7) * 0.3f;
+        float x = SHIP_CX, y = SHIP_CY;
+        for (int j = 0; j < 4; j++) {
+          seed = seed * 1103515245u + 12345u;
+          float aa = a + ((seed >> 16) % 100 - 50) * 0.008f;
+          float len = 18.0f + (seed >> 8) % 30;
+          float nx = x + cosf(aa) * len, ny = y + sinf(aa) * len;
+          this->line_clipped_(it, x, y, nx, ny, th.text);
+          x = nx;
+          y = ny;
+        }
+      }
+    }
+    it.end_clipping();
+    this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 24, this->game_reason_ ? this->game_reason_ : "", 1, GAME_RED);
+  } else if (this->game_ == GAME_OVER) {
+    if (this->starfield_)
+      this->draw_stars_(it, dt, 1.0f);
+    this->draw_text_centered_(it, SCREEN_W / 2, 40, "GAME OVER", 3, th.accent);
+    this->draw_text_centered_(it, SCREEN_W / 2, 74, this->game_reason_ ? this->game_reason_ : "", 1, GAME_RED);
+    snprintf(buf, sizeof(buf), "Score %d", this->game_score_);
+    this->draw_text_centered_(it, SCREEN_W / 2, 96, buf, 2, th.text);
+    snprintf(buf, sizeof(buf), "Best %d   Docked %d", this->game_best_, this->game_level_ - 1);
+    this->draw_text_centered_(it, SCREEN_W / 2, 122, buf, 1, th.text);
+    if (el > 1000)
+      this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 16, "Tap to return to the clock", 1, th.accent);
+  }
+
+  // header
+  snprintf(buf, sizeof(buf), "Docking  Level %d", this->game_level_);
+  this->draw_text_centered_(it, SCREEN_W / 2, 5, buf, 1, th.text);
+
+  // flashing messages (Docked!, Level n, instructions)
+  if (!this->message_.empty()) {
+    if ((int32_t) (this->message_until_ - millis()) <= 0)
+      this->message_.clear();
+    else if ((millis() / 500) % 2 == 0 || this->game_ != GAME_FLY)
+      this->draw_text_centered_(it, SCREEN_W / 2, DIVIDER_Y - 14, this->message_.c_str(), 1, th.accent);
+  }
+}
+
+void EliteClock::draw_game_hud_(display::Display &it) {
+  const Theme &th = THEMES[this->theme_];
+  char buf[32];
+  const int top = DIVIDER_Y + 6;
+  const bool flying = this->game_ == GAME_FLY;
+
+  // ---- left: speed bar with the safe limit marked, and range ----
+  this->draw_text_(it, 8, top, "SPEED", 1, th.text);
+  const int bx = 8, by = top + 12, bw = 104, bh = 9;
+  it.rectangle(bx, by, bw, bh, th.frame);
+  int fill = (int) ((bw - 2) * this->game_speed_ / GAME_MAX_SPEED);
+  bool fast = this->game_speed_ > GAME_SAFE_SPEED;
+  if (flying && fill > 0)
+    it.filled_rectangle(bx + 1, by + 1, fill, bh - 2, fast ? GAME_RED : GAME_GREEN);
+  int safe_x = bx + 1 + (int) ((bw - 2) * GAME_SAFE_SPEED / GAME_MAX_SPEED);
+  it.vertical_line(safe_x, by - 3, bh + 6, th.accent);
+  if (flying) {
+    float range = std::max(0.0f, this->dist_ - this->dock_front_ - 24.0f);
+    snprintf(buf, sizeof(buf), "RANGE %4d", (int) range);
+  } else {
+    snprintf(buf, sizeof(buf), "RANGE    -");
+  }
+  this->draw_text_(it, 8, top + 27, buf, 1, th.text);
+
+  // ---- centre: slot attitude. The bar is the slot; it must lie flat like the
+  //      ship marks either side before we arrive ----
+  const int cx = SCREEN_W / 2, cy = top + 20, r = 21;
+  it.circle(cx, cy, r, th.frame);
+  it.horizontal_line(cx - r - 9, cy, 7, th.text);
+  it.horizontal_line(cx + r + 3, cy, 7, th.text);
+  if (flying) {
+    float tilt = slot_tilt(this->game_roll_);
+    bool level = tilt <= game_tolerance(this->game_level_);
+    Color sc = level ? GAME_GREEN : th.ship;
+    // the slot's long axis on screen: camera (-sin, cos) with y flipped
+    float ux = -sinf(this->game_roll_), uy = -cosf(this->game_roll_);
+    float vx = -uy, vy = ux;  // across the slot
+    for (int k = -2; k <= 2; k++) {
+      float ox = vx * k * 0.8f, oy = vy * k * 0.8f;
+      it.line(cx + (int) (ux * 16 + ox), cy + (int) (uy * 16 + oy), cx - (int) (ux * 16 - ox),
+              cy - (int) (uy * 16 - oy), sc);
+    }
+  }
+
+  // ---- right: score, best and the time ----
+  snprintf(buf, sizeof(buf), "SCORE %d", this->game_score_);
+  this->draw_text_right_(it, SCREEN_W - 8, top, buf, 1, th.accent);
+  snprintf(buf, sizeof(buf), "BEST %d", this->game_best_);
+  this->draw_text_right_(it, SCREEN_W - 8, top + 13, buf, 1, th.text);
+  ESPTime t;
+  if (this->get_time_(t)) {
+    snprintf(buf, sizeof(buf), "%02d:%02d", t.hour, t.minute);
+    this->draw_text_right_(it, SCREEN_W - 8, top + 27, buf, 1, th.text);
+  }
+
+  // ---- hint along the bottom ----
+  const int bottom_y = SCREEN_H - 11;
+  if (flying)
+    this->draw_text_centered_(it, SCREEN_W / 2, bottom_y, this->game_thrust_ ? "THRUST" : "Hold this panel to thrust", 1,
+                              this->game_thrust_ ? GAME_RED : th.accent);
 }
 
 }  // namespace elite_clock
