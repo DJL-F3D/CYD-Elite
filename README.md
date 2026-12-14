@@ -32,9 +32,12 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
   The small text always uses the BBC font, which is easier to read.
 - Header shows **Commander &lt;your name&gt;**, set from Home Assistant.
 - Bottom line shows the date, and cycles through the ship's stats from the blueprint: bounty, speed, energy, and laser/missiles.
+- **Radar scanner:** tap the clock panel to swap the big clock for an Elite-style 3D scanner, with a smaller clock beside it.
+  Ships drift around you, each on a stalk showing whether it's above or below. Tap a blip to fly that ship in, or tap
+  anywhere else in the panel to get the big clock back. While it's on, the ship's stats move up into the space view.
 - **In-flight messages:** HA can flash a message on screen, e.g. "Doorbell" or "Washing done".
 - **5 colour themes:** Classic, Second Processor, Amber, Green Screen and Dangerous.
-- **Touch:** tap or swipe left for the next ship, swipe right for the previous one, long-press to toggle ship stats. Any touch dismisses a message.
+- **Touch:** tap the space view or swipe left for the next ship, swipe right for the previous one, long-press to toggle ship stats. Any touch dismisses a message.
 - Auto-cycling ships (sequential or random), auto-brightness from the on-board light sensor, and the RGB LED exposed as a light.
 - Time and time zone come from Home Assistant, with SNTP as a fallback.
 - One-click **web installer** and **automatic firmware updates** from GitHub Pages, the same approach as [espcontrol](https://github.com/jtenniswood/espcontrol).
@@ -42,6 +45,8 @@ It runs ESPHome, so Home Assistant finds it automatically and every setting (inc
 ![Lasers](docs/images/lasers.png) ![Explosion and hyperspace](docs/images/explosion.gif) ![Docking](docs/images/docking.gif)
 
 ![Shaded mode](docs/images/shaded.png)
+
+![Radar scanner](docs/images/scanner.gif)
 
 ![Themes](docs/images/themes.png)
 
@@ -104,6 +109,7 @@ You can override any substitution from the variant file there, such as touch cal
 | Colour Theme | select | Classic / Second Processor / Amber / Green Screen / Dangerous |
 | Clock Font | select | BBC Micro / Executive (big clock digits only) |
 | Render Mode | select | Wireframe / Shaded / Shaded + Edges |
+| Radar Scanner | switch | Show the scanner in place of the big clock (tapping the clock panel also toggles it). |
 | 24 Hour Clock, Show Date, Show Ship Info, Starfield, Hidden Line Removal | switch | |
 | Message | text | Type text to flash it on screen. Clear it to remove. |
 | Message Duration | number (s) | How long messages stay up. |
