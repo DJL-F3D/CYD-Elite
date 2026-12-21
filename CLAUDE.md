@@ -29,7 +29,15 @@ things work and what has gone wrong before.
 - **Display:** `mipi_spi` with models `ESP32-2432S028-7789` / `-9342` / `ESP32-2432S028`. It uses `color_depth: 8bit` and a full
   `buffer_size: 100%` buffer (76.8 KB, allocated at runtime, so not included in the RAM % that
   the build reports). `update_interval: 50ms` and `auto_clear_enabled: false`. The display lambda only calls `id(elite).draw(it)`.
-- **Elite Logo** is drawn `LOGO_ZOOM` (1.5x) closer than other ships so its lettering fills the view.
+- **Elite Logo** is drawn `LOGO_ZOOM` (1.5x) closer than other ships so its lettering fills the view. Elite's data
+  makes it a zero-thickness plate (outline as detail lines on an up-facing face only) under an open box, so
+  `build_logo_faces_()` rebuilds its faces: plate top/bottom (faces 0/1, a concave outline filled even-odd) plus
+  five box faces. `logo_plate_` makes `draw_ship_()` paint the plate top first and the bottom last, and hide box
+  edges when seen from below.
+- **Status LED:** the **Status LED Ship Colour** switch (default on) lets an `interval` in `base.yaml` push
+  `ship_colour()` to the `status_led` light whenever it changes. Turning the switch off turns the LED off.
+- **Web page:** `web_server` v3 with `log: false` and `sorting_groups`; every entity carries
+  `web_server: { sorting_group_id, sorting_weight }`. Give new entities a group too.
 - **Screen layout (320x240):** the space view is at the top, down to `DIVIDER_Y = 177`. The clock below uses the
   8x8 font at scale 5, with date and ship stats on the bottom line. Constants are at the top of `elite_clock.cpp`.
 - **3D:** object space is Elite's (x right, y up, z forward). `m_` is the orientation matrix (object
@@ -123,7 +131,7 @@ things work and what has gone wrong before.
 
 History: 1.0 first release → 1.1 explosions and hyperspace → 1.2 lasers → 1.3 shaded mode, docking, random
 tumble, clock-only font → 1.3.1 fixed tumble speed, IP sensor → 1.4 random colours, IP on screen,
-antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version → 1.7.2 ship stats no longer vanish after the docking game, ST7789 touch axes swapped → 1.7.3 ST7789 touch vertical un-flipped.
+antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version → 1.7.2 ship stats no longer vanish after the docking game, ST7789 touch axes swapped → 1.7.3 ST7789 touch vertical un-flipped → 1.8.0 solid Elite logo, status LED follows the ship colour, web page without the debug log and grouped into cards.
 
 ## Ship data and licensing
 

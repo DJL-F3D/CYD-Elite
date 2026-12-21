@@ -53,6 +53,7 @@ class EliteClock : public Component {
   void set_ip_address(const std::string &ip);
   bool set_render_mode_by_name(const std::string &name);
   int ship_index() const { return this->ship_; }
+  Color ship_colour() const { return this->ship_col_(); }  // e.g. for the status LED
   std::string ship_name() const { return SHIPS[(this->phase_ == PHASE_HYPERSPACE || this->phase_ == PHASE_TUNNEL) ? this->pending_ : this->ship_].name; }
   static int ship_count() { return NUM_SHIPS; }
 
@@ -94,7 +95,8 @@ class EliteClock : public Component {
   void update_dock_();
   void draw_tunnel_(display::Display &it);
   void line_clipped_(display::Display &it, float x1, float y1, float x2, float y2, Color c);
-  void fill_poly_clipped_(display::Display &it, const float *xs, const float *ys, int n, Color c);
+  void fill_poly_clipped_(display::Display &it, const float *xs, const float *ys, int n, Color c,
+                          bool even_odd = false);
   void start_explosion_();
   void update_phase_();
   void draw_explosion_(display::Display &it);
@@ -135,7 +137,7 @@ class EliteClock : public Component {
   uint8_t num_faces_{0};
   float tumble_[3]{0.55f, 0.30f, 0.12f};  // rotation rates about x, y, z (rad/s at speed 5)
   // shaded mode: each face as an ordered polygon, plus closed detail loops (vents, slots)
-  static const int MAX_FACES = 16, MAX_POLY = 8, MAX_LOOPS = 12;
+  static const int MAX_FACES = 16, MAX_POLY = 12, MAX_LOOPS = 12;
   uint8_t face_poly_[MAX_FACES][MAX_POLY];
   uint8_t face_np_[MAX_FACES];
   uint8_t loop_v_[MAX_LOOPS][MAX_POLY];
@@ -144,6 +146,8 @@ class EliteClock : public Component {
   uint8_t num_loops_{0};
   bool can_shade_{false};
   bool build_geo_faces_();
+  bool build_logo_faces_();
+  bool logo_plate_{false};  // faces 0/1 are the Elite logo's flat plate (top/bottom), drawn under the box
   bool faces_fit_hull_() const;
   // docking
   float dock_q0_[4];

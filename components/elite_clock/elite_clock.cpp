@@ -700,9 +700,13 @@ void EliteClock::line_clipped_(display::Display &it, float x1, float y1, float x
   }
 }
 
-// Sutherland-Hodgman clip a convex polygon to the space view, then fill it
-void EliteClock::fill_poly_clipped_(display::Display &it, const float *xs, const float *ys, int n, Color c) {
-  float ax[24], ay[24], bx[24], by[24];
+// Sutherland-Hodgman clip a polygon to the space view, then fill it. Faces are convex, so by
+// default each scanline is filled from its leftmost to its rightmost crossing. even_odd fills
+// between pairs of crossings instead, for concave outlines (the Elite logo's plate).
+void EliteClock::fill_poly_clipped_(display::Display &it, const float *xs, const float *ys, int n, Color c,
+                                    bool even_odd) {
+  float ax[32], ay[32], bx[32], by[32];
+  n = std::min(n, 32);
   int na = n;
   for (int i = 0; i < n; i++) {
     ax[i] = xs[i];
@@ -711,7 +715,7 @@ void EliteClock::fill_poly_clipped_(display::Display &it, const float *xs, const
   const float lim[4] = {(float) VIEW_X, (float) (VIEW_X + VIEW_W - 1), (float) VIEW_Y, (float) (VIEW_Y + VIEW_H - 1)};
   for (int edge = 0; edge < 4 && na > 0; edge++) {
     int nb = 0;
-    for (int i = 0; i < na && nb < 22; i++) {
+    for (int i = 0; i < na && nb < 30; i++) {
       int j = (i + 1) % na;
       float pi = (edge < 2) ? ax[i] : ay[i], pj = (edge < 2) ? ax[j] : ay[j];
       float l = lim[edge];
@@ -733,7 +737,7 @@ void EliteClock::fill_poly_clipped_(display::Display &it, const float *xs, const
   }
   if (na < 3)
     return;
-  // Scanline fill of the (convex) clipped polygon. ESPHome's filled_triangle() can
+  // Scanline fill of the clipped polygon. ESPHome's filled_triangle() can
   // hang on degenerate triangles, so we do it ourselves with horizontal spans.
   float fy0 = ay[0], fy1 = ay[0];
   for (int i = 1; i < na; i++) {
@@ -743,6 +747,26 @@ void EliteClock::fill_poly_clipped_(display::Display &it, const float *xs, const
   int y0 = (int) ceilf(fy0 - 0.5f), y1 = (int) floorf(fy1 - 0.5f);
   for (int y = y0; y <= y1; y++) {
     float sy = y + 0.5f, xl = 1e9f, xr = -1e9f;
+    if (even_odd) {
+      float xc[32];
+      int nc = 0;
+      for (int i = 0; i < na; i++) {
+        int j = (i + 1) % na;
+        if ((sy < ay[i]) == (sy < ay[j]))
+          continue;
+        float x = ax[i] + (sy - ay[i]) * (ax[j] - ax[i]) / (ay[j] - ay[i]);
+        int k = nc++;
+        for (; k > 0 && xc[k - 1] > x; k--)
+          xc[k] = xc[k - 1];
+        xc[k] = x;
+      }
+      for (int k = 0; k + 1 < nc; k += 2) {
+        int ixl = (int) ceilf(xc[k] - 0.5f), ixr = (int) floorf(xc[k + 1] - 0.5f);
+        if (ixr >= ixl)
+          it.horizontal_line(ixl, y, ixr - ixl + 1, c);
+      }
+      continue;
+    }
     for (int i = 0; i < na; i++) {
       int j = (i + 1) % na;
       float ya = ay[i], yb = ay[j];
@@ -831,7 +855,8 @@ void EliteClock::prepare_ship_() {
 
   // ---- shaded mode: build an ordered polygon for every face ----
   this->num_loops_ = 0;
-  if (this->build_geo_faces_()) {
+  this->logo_plate_ = false;
+  if (this->build_logo_faces_() || this->build_geo_faces_()) {
     this->can_shade_ = true;
     return;
   }
@@ -1076,6 +1101,88 @@ bool EliteClock::build_geo_faces_() {
   return true;
 }
 
+// The Elite logo is a flat, zero-thickness plate (the outline, all at y = -9) with an open box
+// standing on it, whose top carries the lettering. Elite only gives the plate an upward face and
+// files the outline as detail lines, so from below it vanished and in shaded mode the outline came
+// out as a black hole. Rebuild it as: plate top and bottom (faces 0/1, drawn before or after the
+// box, see draw_ship_), then the box's top, front, back, left and right.
+bool EliteClock::build_logo_faces_() {
+  const ShipBlueprint &s = SHIPS[this->ship_];
+  if (strcmp(s.name, "Elite Logo") != 0 || s.num_verts != 42)
+    return false;
+  static const uint8_t PLATE[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+  // box base 4, 12, 13, 8 (on the plate) and top 14, 15, 16, 17
+  static const uint8_t BOX[5][4] = {
+      {14, 15, 16, 17},  // 2 top
+      {4, 8, 17, 14},    // 3 front
+      {12, 13, 16, 15},  // 4 back
+      {4, 12, 15, 14},   // 5 left
+      {8, 13, 16, 17},   // 6 right
+  };
+  const float bc[3] = {0, 1, -10};  // middle of the box
+  for (int f = 0; f < 2; f++) {
+    memcpy(this->face_poly_[f], PLATE, 12);
+    if (f)
+      std::reverse(this->face_poly_[f], this->face_poly_[f] + 12);
+    this->face_np_[f] = 12;
+    this->face_n_[f][0] = 0;
+    this->face_n_[f][1] = f ? -1 : 1;
+    this->face_n_[f][2] = 0;
+    this->face_pt_[f][0] = 0;
+    this->face_pt_[f][1] = s.verts[0].y;
+    this->face_pt_[f][2] = 0;
+  }
+  for (int b = 0; b < 5; b++) {
+    int f = b + 2;
+    memcpy(this->face_poly_[f], BOX[b], 4);
+    this->face_np_[f] = 4;
+    float nn[3] = {0, 0, 0}, c[3] = {0, 0, 0};
+    for (int k = 0; k < 4; k++) {
+      const ShipVertex &a = s.verts[BOX[b][k]], &v = s.verts[BOX[b][(k + 1) & 3]];
+      nn[0] += (a.y - v.y) * (a.z + v.z);
+      nn[1] += (a.z - v.z) * (a.x + v.x);
+      nn[2] += (a.x - v.x) * (a.y + v.y);
+      c[0] += a.x * 0.25f;
+      c[1] += a.y * 0.25f;
+      c[2] += a.z * 0.25f;
+    }
+    float out = nn[0] * (c[0] - bc[0]) + nn[1] * (c[1] - bc[1]) + nn[2] * (c[2] - bc[2]);
+    for (int k = 0; k < 3; k++) {
+      this->face_n_[f][k] = out < 0 ? -nn[k] : nn[k];
+      this->face_pt_[f][k] = c[k];
+    }
+  }
+  this->num_faces_ = 7;
+  // which faces each edge borders; letters (detail lines) sit on the box top
+  for (int i = 0; i < s.num_edges && i < 96; i++) {
+    const ShipEdge &e = s.edges[i];
+    uint8_t f1 = 2, f2 = 2;
+    if (e.v1 < 12 && e.v2 < 12 && !((e.v1 == 4 && e.v2 == 8) || (e.v1 == 8 && e.v2 == 4))) {
+      f1 = 0;  // the plate outline
+      f2 = 1;
+    } else if (e.v1 <= 17 && e.v2 <= 17) {
+      // a box edge: the two box faces that hold both its ends (or a box face and the plate top)
+      int m = 0;
+      uint8_t ff[2] = {0, 0};
+      for (int b = 0; b < 5 && m < 2; b++) {
+        bool h1 = false, h2 = false;
+        for (int k = 0; k < 4; k++) {
+          h1 |= BOX[b][k] == e.v1;
+          h2 |= BOX[b][k] == e.v2;
+        }
+        if (h1 && h2)
+          ff[m++] = b + 2;
+      }
+      f1 = ff[0];
+      f2 = m == 2 ? ff[1] : 0;
+    }
+    this->edge_f_[i][0] = f1;
+    this->edge_f_[i][1] = f2;
+  }
+  this->logo_plate_ = true;
+  return true;
+}
+
 // True when every face's normal points out of the ship and no vertex sits clearly in front of any
 // face plane, i.e. the edge/face links describe a convex hull that back-face culling can trust.
 bool EliteClock::faces_fit_hull_() const {
@@ -1218,6 +1325,21 @@ void EliteClock::draw_ship_(display::Display &it) {
     for (int i = 1; i < nvis; i++)
       for (int j = i; j > 0 && depth[order[j]] > depth[order[j - 1]]; j--)
         std::swap(order[j], order[j - 1]);
+    if (this->logo_plate_) {
+      // the box stands on the plate: plate top first, plate bottom (covering the box) last
+      int k = 0;
+      uint8_t sorted[MAX_FACES];
+      for (int i = 0; i < nvis; i++)
+        if (order[i] == 0)
+          sorted[k++] = 0;
+      for (int i = 0; i < nvis; i++)
+        if (order[i] > 1)
+          sorted[k++] = order[i];
+      for (int i = 0; i < nvis; i++)
+        if (order[i] == 1)
+          sorted[k++] = 1;
+      memcpy(order, sorted, nvis);
+    }
     for (int oi = 0; oi < nvis; oi++) {
       int f = order[oi];
       int n = this->face_np_[f];
@@ -1235,7 +1357,7 @@ void EliteClock::draw_ship_(display::Display &it) {
         continue;
       float sh = shade[f];
       Color col((uint8_t) (sc.r * sh), (uint8_t) (sc.g * sh), (uint8_t) (sc.b * sh));
-      this->fill_poly_clipped_(it, xs, ys, n, col);
+      this->fill_poly_clipped_(it, xs, ys, n, col, this->logo_plate_ && f < 2);
       // dark recesses: vents and docking slots on this face
       for (int l = 0; l < this->num_loops_; l++) {
         if (this->loop_face_[l] != f)
@@ -1264,6 +1386,9 @@ void EliteClock::draw_ship_(display::Display &it) {
       bool v1 = f1 >= nf || (visible >> f1) & 1;
       bool v2 = f2 >= nf || (visible >> f2) & 1;
       if (!v1 && !v2)
+        continue;
+      // seen from below, the logo's plate hides the box standing on it
+      if (this->logo_plate_ && (visible & 2) && f1 > 1 && f2 > 1)
         continue;
     }
     if (shaded && this->render_mode_ == RENDER_SHADED && f1 != f2)
