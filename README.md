@@ -153,10 +153,17 @@ You can override any substitution from the variant file there, such as touch cal
 | Message Duration | number (s) | How long messages stay up. |
 | Backlight | light | Screen brightness. |
 | Auto Brightness (+ Min / Max) | switch / numbers | Follows the light sensor. |
-| Status LED | light | The RGB LED on the back of the board. |
+| Status LED Ship Colour | switch | On by default: the RGB LED on the back of the board glows in the colour of the ship on view. Turn it off to switch the LED off or control it yourself. |
+| Status LED | light | The RGB LED itself. |
 | IP Address | text sensor | The clock's current IP address. |
 | Ambient Light, WiFi Signal, Uptime | sensors | Diagnostics. |
 | Firmware | update | Installs new releases from GitHub. |
+| Install Firmware Update / Check for Firmware Update | buttons | Install the available release, or check GitHub now. |
+
+The clock's own web page (`http://<its IP address>/`) shows the same controls in a space-console style,
+grouped into Ships, Display, Clock and Messages, Lights and System. **Install Firmware Update** and
+**Check for Firmware Update** work there too (and in HA). To keep ESPHome's standard look, set
+`web_theme: false` under `elite_clock:`.
 
 ### Flashing a message from an automation
 
