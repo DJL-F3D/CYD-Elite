@@ -37,7 +37,13 @@ things work and what has gone wrong before.
 - **Status LED:** the **Status LED Ship Colour** switch (default on) lets an `interval` in `base.yaml` push
   `ship_colour()` to the `status_led` light whenever it changes. Turning the switch off turns the LED off.
 - **Web page:** `web_server` v3 with `log: false` and `sorting_groups`; every entity carries
-  `web_server: { sorting_group_id, sorting_weight }`. Give new entities a group too.
+  `web_server: { sorting_group_id, sorting_weight }`. Give new entities a group too. The page's
+  space-console look is `components/elite_clock/web/elite-theme.js`: elite_clock's `FINAL_VALIDATE_SCHEMA`
+  sets it as web_server's `js_include` with an absolute path (a path in `base.yaml` would resolve against the
+  user's config dir and break adopted configs). It copies CSS into every shadow root via `adoptedStyleSheets`.
+  `web_theme: false` turns it off. The stock page can show an update but not install it, hence the
+  **Install Firmware Update** / **Check for Firmware Update** buttons. To preview the page without a board, serve
+  the v3 UI (gunzip `INDEX_GZ` from ESPHome's `server_index_v3.h`) plus the theme and a fake `/events` SSE stream.
 - **Screen layout (320x240):** the space view is at the top, down to `DIVIDER_Y = 177`. The clock below uses the
   8x8 font at scale 5, with date and ship stats on the bottom line. Constants are at the top of `elite_clock.cpp`.
 - **3D:** object space is Elite's (x right, y up, z forward). `m_` is the orientation matrix (object
@@ -131,7 +137,7 @@ things work and what has gone wrong before.
 
 History: 1.0 first release → 1.1 explosions and hyperspace → 1.2 lasers → 1.3 shaded mode, docking, random
 tumble, clock-only font → 1.3.1 fixed tumble speed, IP sensor → 1.4 random colours, IP on screen,
-antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version → 1.7.2 ship stats no longer vanish after the docking game, ST7789 touch axes swapped → 1.7.3 ST7789 touch vertical un-flipped → 1.8.0 solid Elite logo, status LED follows the ship colour, web page without the debug log and grouped into cards.
+antenna-triangle fix → 1.5 nine Elite-A ships (41 total) → 1.6 shaded Alloy Plate and Splinter, 1.5x Elite logo → 1.7 radar scanner, docking game, shaded Thargon (the v1.7.0 tag was built before the version bump, so it reports 1.6.0) → 1.7.1 same code, correct version → 1.7.2 ship stats no longer vanish after the docking game, ST7789 touch axes swapped → 1.7.3 ST7789 touch vertical un-flipped → 1.8.0 solid Elite logo, status LED follows the ship colour, web page without the debug log, grouped into cards, space-console theme and firmware install button.
 
 ## Ship data and licensing
 

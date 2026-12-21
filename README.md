@@ -158,9 +158,12 @@ You can override any substitution from the variant file there, such as touch cal
 | IP Address | text sensor | The clock's current IP address. |
 | Ambient Light, WiFi Signal, Uptime | sensors | Diagnostics. |
 | Firmware | update | Installs new releases from GitHub. |
+| Install Firmware Update / Check for Firmware Update | buttons | Install the available release, or check GitHub now. |
 
-The clock's own web page (`http://<its IP address>/`) shows the same controls, grouped into Ships,
-Display, Clock and Messages, Lights and System.
+The clock's own web page (`http://<its IP address>/`) shows the same controls in a space-console style,
+grouped into Ships, Display, Clock and Messages, Lights and System. **Install Firmware Update** and
+**Check for Firmware Update** work there too (and in HA). To keep ESPHome's standard look, set
+`web_theme: false` under `elite_clock:`.
 
 ### Flashing a message from an automation
 

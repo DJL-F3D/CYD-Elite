@@ -194,7 +194,7 @@ text_sensor:
   - platform: wifi_info
     ip_address:
       name: IP Address
-      web_server: { sorting_group_id: grp_system, sorting_weight: 2 }
+      web_server: { sorting_group_id: grp_system, sorting_weight: 4 }
       icon: mdi:ip-network
       on_value:
         - lambda: id(elite).set_ip_address(x);
@@ -216,12 +216,12 @@ sensor:
           send_every: 1
   - platform: wifi_signal
     name: WiFi Signal
-    web_server: { sorting_group_id: grp_system, sorting_weight: 3 }
+    web_server: { sorting_group_id: grp_system, sorting_weight: 5 }
     update_interval: 60s
     entity_category: diagnostic
   - platform: uptime
     name: Uptime
-    web_server: { sorting_group_id: grp_system, sorting_weight: 4 }
+    web_server: { sorting_group_id: grp_system, sorting_weight: 6 }
     entity_category: diagnostic
 
 interval:
@@ -646,7 +646,29 @@ button:
     icon: mdi:gamepad-variant
     on_press:
       - lambda: id(elite).start_dock_game();
+  # The web page shows the Firmware update entity but can't install it, so offer buttons
+  - platform: template
+    name: Install Firmware Update
+    web_server: { sorting_group_id: grp_system, sorting_weight: 2 }
+    icon: mdi:download
+    entity_category: config
+    on_press:
+      - if:
+          condition:
+            lambda: return id(firmware_update).state == update::UPDATE_STATE_AVAILABLE;
+          then:
+            - lambda: 'id(elite).show_message("Installing update...", 60);'
+            - update.perform: firmware_update
+          else:
+            - lambda: 'id(elite).show_message("No update available", 5);'
+  - platform: template
+    name: Check for Firmware Update
+    web_server: { sorting_group_id: grp_system, sorting_weight: 3 }
+    icon: mdi:cloud-refresh
+    entity_category: config
+    on_press:
+      - component.update: firmware_update
   - platform: restart
     name: Restart
-    web_server: { sorting_group_id: grp_system, sorting_weight: 5 }
+    web_server: { sorting_group_id: grp_system, sorting_weight: 7 }
     entity_category: config
